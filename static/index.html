@@ -1996,18 +1996,41 @@
     let compassStarted = false;
     let hasAbsoluteCompass = false;
 
-    function updateUserHeading(deg) {
+    function computeTiltCompensatedHeading(alpha, beta, gamma) {
+      const degtorad = Math.PI / 180;
+      const _x = beta ? beta * degtorad : 0;
+      const _y = gamma ? gamma * degtorad : 0;
+      const _z = alpha ? alpha * degtorad : 0;
+
+      const cX = Math.cos(_x), sX = Math.sin(_x);
+      const cY = Math.cos(_y), sY = Math.sin(_y);
+      const cZ = Math.cos(_z), sZ = Math.sin(_z);
+
+      const Vx = -cZ * sY - sZ * sX * cY;
+      const Vy = -sZ * sY + cZ * sX * cY;
+
+      let heading = Math.atan2(Vx, Vy) * (180 / Math.PI);
+      const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+      return ((heading + screenAngle) % 360 + 360) % 360;
+    }
+
+    function updateUserHeading(deg, snapImmediate = false) {
       const norm = ((deg % 360) + 360) % 360;
-      const currentMod = ((state.headingDeg % 360) + 360) % 360;
-      let diff = norm - currentMod;
-      if (diff > 180) diff -= 360;
-      if (diff < -180) diff += 360;
 
-      // 2.5-degree deadband stops magnetometer jitter when standing still
-      if (Math.abs(diff) < 2.5) return;
+      if (snapImmediate) {
+        state.headingDeg = norm;
+      } else {
+        const currentMod = ((state.headingDeg % 360) + 360) % 360;
+        let diff = norm - currentMod;
+        if (diff > 180) diff -= 360;
+        if (diff < -180) diff += 360;
 
-      // Smooth low-pass filter on continuous unwrapped degrees (no 359° -> 0° spin)
-      state.headingDeg = state.headingDeg + diff * 0.22;
+        // 2.5-degree deadband stops magnetometer jitter when standing still
+        if (Math.abs(diff) < 2.5) return;
+
+        // Smooth low-pass filter on continuous unwrapped degrees (no 359° -> 0° spin)
+        state.headingDeg = state.headingDeg + diff * 0.25;
+      }
 
       const arrowEl = document.getElementById('userHeadingArrow');
       if (arrowEl) {
@@ -2018,8 +2041,10 @@
     function handleAbsoluteOrientation(e) {
       if (e.alpha === null || e.alpha === undefined) return;
       hasAbsoluteCompass = true;
+      const firstFix = !state.hasCompass;
       state.hasCompass = true;
-      updateUserHeading((360 - e.alpha) % 360);
+      const hdg = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
+      updateUserHeading(hdg, firstFix);
     }
 
     function handleRelativeOrientation(e) {
@@ -2029,11 +2054,12 @@
       if (typeof e.webkitCompassHeading === 'number') {
         heading = e.webkitCompassHeading;
       } else if (e.absolute === true && e.alpha !== null && e.alpha !== undefined) {
-        heading = (360 - e.alpha) % 360;
+        heading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
       }
       if (heading !== null && !Number.isNaN(heading)) {
+        const firstFix = !state.hasCompass;
         state.hasCompass = true;
-        updateUserHeading(heading);
+        updateUserHeading(heading, firstFix);
       }
     }
 
