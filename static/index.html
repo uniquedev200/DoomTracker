@@ -923,6 +923,7 @@
       headingDeg: 0,
       rawHeadingDeg: 0,
       compassOffsetDeg: parseInt(localStorage.getItem('doom_compass_offset') || '0', 10) || 0,
+      manualCompassOverride: localStorage.getItem('doom_compass_manual') === '1',
       hasCompass: false,
       followMe: true,
       gpsWatchId: null,
@@ -1507,9 +1508,25 @@
             };
           }
 
-          // Fallback to GPS movement heading if device compass hasn't reported yet
-          if (!state.hasCompass && typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)) {
-            updateUserHeading(pos.coords.heading);
+          // GPS-assisted compass auto-calibration when walking outdoors (>= 0.8 m/s, <= 15m acc)
+          if (
+            typeof pos.coords.heading === 'number' &&
+            !Number.isNaN(pos.coords.heading) &&
+            typeof pos.coords.speed === 'number' &&
+            pos.coords.speed >= 0.8 &&
+            acc <= 15
+          ) {
+            if (!state.hasCompass) {
+              updateUserHeading(pos.coords.heading, true);
+            } else if (!state.manualCompassOverride) {
+              let desiredOffset = ((pos.coords.heading - state.rawHeadingDeg) % 360 + 540) % 360 - 180;
+              let diffOff = ((desiredOffset - state.compassOffsetDeg) % 360 + 540) % 360 - 180;
+              state.compassOffsetDeg = Math.round(state.compassOffsetDeg + diffOff * 0.2);
+              const lbl = document.getElementById('compassOffsetLabel');
+              const sld = document.getElementById('compassOffsetSlider');
+              if (lbl) lbl.textContent = `${state.compassOffsetDeg}° (AUTO)`;
+              if (sld) sld.value = state.compassOffsetDeg;
+            }
           }
 
           pill.textContent = `GPS:±${state.userPos.accuracy}M`;
@@ -2139,24 +2156,32 @@
       refreshTrackerState();
     });
 
-    function setCompassOffset(val) {
+    function setCompassOffset(val, isManual = false) {
       state.compassOffsetDeg = parseInt(val, 10) || 0;
+      if (isManual) {
+        state.manualCompassOverride = true;
+        localStorage.setItem('doom_compass_manual', '1');
+      }
       localStorage.setItem('doom_compass_offset', String(state.compassOffsetDeg));
-      document.getElementById('compassOffsetLabel').textContent = `${state.compassOffsetDeg}°`;
+      document.getElementById('compassOffsetLabel').textContent = `${state.compassOffsetDeg}°${state.manualCompassOverride ? '' : ' (AUTO)'}`;
       document.getElementById('compassOffsetSlider').value = state.compassOffsetDeg;
       updateUserHeading(state.rawHeadingDeg, true);
     }
 
     document.getElementById('compassOffsetSlider').addEventListener('input', (e) => {
-      setCompassOffset(e.target.value);
+      setCompassOffset(e.target.value, true);
     });
     document.querySelectorAll('[data-compass-offset]').forEach((btn) => {
       btn.addEventListener('click', () => {
         sfx.click();
-        setCompassOffset(btn.dataset.compassOffset);
+        if (btn.dataset.compassOffset === '0') {
+          state.manualCompassOverride = false;
+          localStorage.removeItem('doom_compass_manual');
+        }
+        setCompassOffset(btn.dataset.compassOffset, btn.dataset.compassOffset !== '0');
       });
     });
-    setCompassOffset(state.compassOffsetDeg);
+    setCompassOffset(state.compassOffsetDeg, false);
 
     document.getElementById('dismissRetrieveBtn').addEventListener('click', () => {
       document.getElementById('relicRetrieveOverlay').classList.add('hidden');
