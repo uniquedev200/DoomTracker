@@ -14,8 +14,8 @@
 #define BLE_DEVICE_NAME  "LATVERIA-RELIC-01"
 #define BLE_SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 
-// Advertising interval in milliseconds (~50ms = 20Hz for ultra-smooth Hot/Cold RSSI)
-#define ADV_INTERVAL_MS 50
+// Advertising interval in milliseconds (20ms = 50Hz, BLE spec minimum for fastest Hot/Cold RSSI)
+#define ADV_INTERVAL_MS 20
 
 static const BLEUUID RELIC_SVC_UUID(BLE_SERVICE_UUID);
 unsigned long lastStatusPrint = 0;
@@ -82,7 +82,7 @@ void setup() {
   Serial.println(BLE.getAddress().toString());
   Serial.print("[BLE] TX Power    : ");
   Serial.println(txPowerToString(txPower));
-  Serial.println("[BLE] Interval    : 50 ms");
+  Serial.println("[BLE] Interval    : 20 ms (50 Hz)");
   Serial.println("==========================================");
 }
 

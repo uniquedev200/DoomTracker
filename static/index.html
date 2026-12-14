@@ -201,11 +201,21 @@
       50% { transform: scale(1.2); box-shadow: 0 0 0 2px #080b09, 0 0 16px #ffd059; }
     }
     .user-gps-dot {
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
       background: radial-gradient(circle, #ffd059 35%, #38bdf8 75%);
       animation: userDotPulse 1.1s ease-in-out infinite;
+    }
+    .user-gps-arrow-wrap {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: transform 0.08s linear;
+      pointer-events: none;
     }
 
     /* Hot/Cold Banner Pulse Variants */
@@ -896,8 +906,11 @@
       ring2Unlocked: false, // 15m zone + BLE armed
       ring3Unlocked: false, // 5m zone + Live BLE Hot/Cold
 
-      // Live GPS State
+      // Live GPS & Gyroscope Heading State
       userPos: null, // { lat, lng, accuracy }
+      headingDeg: 0,
+      hasCompass: false,
+      followMe: true,
       gpsWatchId: null,
       hasCenteredOnce: false,
       mapStyleMode: 0, // 0: Tactical Dark Emerald, 1: Clean OSM, 2: Grid Only
@@ -978,9 +991,19 @@
     function createUserGpsIcon() {
       return L.divIcon({
         className: 'user-gps-marker',
-        html: `<div class="user-gps-dot"></div>`,
-        iconSize: [14, 14],
-        iconAnchor: [7, 7],
+        html: `
+          <div id="userHeadingArrow" class="user-gps-arrow-wrap" style="transform: rotate(${Math.round(state.headingDeg)}deg);">
+            <svg viewBox="0 0 44 44" class="w-11 h-11 absolute inset-0" style="overflow:visible;">
+              <!-- Translucent Field-of-View Cone -->
+              <path d="M22 22 L10 3 A18 18 0 0 1 34 3 Z" fill="rgba(56, 189, 248, 0.28)" />
+              <!-- Crisp Directional Heading Arrow -->
+              <polygon points="22,4 28,17 22,14 16,17" fill="#ffd059" stroke="#080b09" stroke-width="1.5" />
+            </svg>
+            <div class="user-gps-dot relative z-10"></div>
+          </div>
+        `,
+        iconSize: [44, 44],
+        iconAnchor: [22, 22],
       });
     }
 
@@ -1004,22 +1027,22 @@
     }
 
     // =========================================================================
-    // 4. HOT & COLD BLE SIGNAL ENGINE (MEDIAN-OF-5 + EMA SMOOTHING)
+    // 4. HOT & COLD BLE SIGNAL ENGINE (MEDIAN-OF-3 + FAST EMA SMOOTHING)
     // =========================================================================
     function pushRssiReading(rawRssi, sourceLabel) {
       const clamped = Math.max(-100, Math.min(-25, Math.round(rawRssi)));
       state.rssiHistory.push(clamped);
-      if (state.rssiHistory.length > 5) state.rssiHistory.shift();
+      if (state.rssiHistory.length > 3) state.rssiHistory.shift();
 
-      // Median of up to 5 samples rejects single-packet multipath spikes
+      // Median of last 3 packets rejects single-packet multipath spikes with minimal lag
       const sorted = [...state.rssiHistory].sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
 
-      // Exponential Moving Average for smooth Hot/Cold transitions
+      // Fast adaptive EMA (alpha = 0.55) for crisp real-time Hot/Cold response
       if (state.smoothedRssi === null) {
         state.smoothedRssi = median;
       } else {
-        state.smoothedRssi = Math.round(0.28 * median + 0.72 * state.smoothedRssi);
+        state.smoothedRssi = Math.round(0.55 * median + 0.45 * state.smoothedRssi);
       }
       state.bleSignalSource = sourceLabel;
       state.lastBlePacketAt = Date.now();
@@ -1451,23 +1474,28 @@
           const rawLat = pos.coords.latitude;
           const rawLng = pos.coords.longitude;
 
-          // Reject wild indoor cell/Wi-Fi spikes (>30m) once we have an initial fix
-          if (state.userPos && acc > 30) {
+          // Only reject extreme outlier spikes (>45m) once we have an initial fix
+          if (state.userPos && acc > 45) {
             pill.textContent = `GPS:±${acc}M*`;
             pill.style.color = '#ffd059';
             return;
           }
 
-          if (!state.userPos) {
+          if (!state.userPos || acc <= 10) {
+            // Direct snap outdoors when accuracy is <=10m for zero lag
             state.userPos = { lat: rawLat, lng: rawLng, accuracy: acc };
           } else {
-            // Accuracy-weighted EMA smoothing to dampen indoor jitter
-            const alpha = acc <= 8 ? 0.5 : 0.3;
+            const alpha = acc <= 20 ? 0.85 : 0.6;
             state.userPos = {
               lat: alpha * rawLat + (1 - alpha) * state.userPos.lat,
               lng: alpha * rawLng + (1 - alpha) * state.userPos.lng,
               accuracy: acc,
             };
+          }
+
+          // Fallback to GPS movement heading if device compass hasn't reported yet
+          if (!state.hasCompass && typeof pos.coords.heading === 'number' && !Number.isNaN(pos.coords.heading)) {
+            updateUserHeading(pos.coords.heading);
           }
 
           pill.textContent = `GPS:±${state.userPos.accuracy}M`;
@@ -1476,6 +1504,8 @@
           if (!state.hasCenteredOnce) {
             state.hasCenteredOnce = true;
             map.setView([state.userPos.lat, state.userPos.lng], 19);
+          } else if (state.followMe) {
+            map.panTo([state.userPos.lat, state.userPos.lng], { animate: true, duration: 0.25 });
           }
           refreshTrackerState();
         },
@@ -1960,11 +1990,57 @@
       sfx.click();
     });
 
+    map.on('dragstart', () => {
+      state.followMe = false;
+    });
+
+    function updateUserHeading(deg) {
+      // Shortest-angle smoothing to prevent 359° -> 0° spin glitch
+      const norm = ((deg % 360) + 360) % 360;
+      let diff = norm - (state.headingDeg % 360);
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      state.headingDeg = (state.headingDeg + diff + 360) % 360;
+
+      const arrowEl = document.getElementById('userHeadingArrow');
+      if (arrowEl) {
+        arrowEl.style.transform = `rotate(${Math.round(state.headingDeg)}deg)`;
+      }
+    }
+
+    function handleDeviceOrientation(e) {
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number') {
+        heading = e.webkitCompassHeading;
+      } else if (e.alpha !== null && e.alpha !== undefined) {
+        heading = (360 - e.alpha) % 360;
+      }
+      if (heading !== null && !Number.isNaN(heading)) {
+        state.hasCompass = true;
+        updateUserHeading(heading);
+      }
+    }
+
+    async function startCompassWatch() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') return;
+        } catch (err) {
+          return;
+        }
+      }
+      window.addEventListener('deviceorientationabsolute', handleDeviceOrientation, true);
+      window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+    }
+
     document.getElementById('btnCenter').addEventListener('click', () => {
       sfx.click();
+      startCompassWatch();
+      state.followMe = true;
       if (state.userPos) {
         map.setView([state.userPos.lat, state.userPos.lng], 19);
-        showMapToast('CENTERED ON LIVE GPS');
+        showMapToast('FOLLOWING LIVE GPS & COMPASS');
       } else {
         map.setView([state.config.target_lat, state.config.target_lng], 18);
         startLiveGpsWatch();
@@ -2027,6 +2103,7 @@
       refreshTrackerState();
       renderDoomWebRadar();
       startLiveGpsWatch();
+      startCompassWatch();
       setTimeout(() => map.invalidateSize(), 200);
     }
 
