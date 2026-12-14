@@ -1998,18 +1998,26 @@
 
     function computeTiltCompensatedHeading(alpha, beta, gamma) {
       const degtorad = Math.PI / 180;
-      const _x = beta ? beta * degtorad : 0;
-      const _y = gamma ? gamma * degtorad : 0;
-      const _z = alpha ? alpha * degtorad : 0;
+      const _x = (beta || 0) * degtorad;
+      const _y = (gamma || 0) * degtorad;
+      const _z = (alpha || 0) * degtorad;
 
       const cX = Math.cos(_x), sX = Math.sin(_x);
       const cY = Math.cos(_y), sY = Math.sin(_y);
       const cZ = Math.cos(_z), sZ = Math.sin(_z);
 
-      const Vx = -cZ * sY - sZ * sX * cY;
-      const Vy = -sZ * sY + cZ * sX * cY;
+      let east, north;
+      if (Math.abs(cX) >= 0.25) {
+        // Normal holding (flat 0° to tilted 75°): project phone's top edge (+Y) onto ground plane
+        east = -sZ * cX;
+        north = cZ * cX;
+      } else {
+        // Held nearly vertical (>75°): project back-of-phone (-Z) onto ground plane
+        east = -cZ * sY - sZ * sX * cY;
+        north = -sZ * sY + cZ * sX * cY;
+      }
 
-      let heading = Math.atan2(Vx, Vy) * (180 / Math.PI);
+      const heading = Math.atan2(east, north) * (180 / Math.PI);
       const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
       return ((heading + screenAngle) % 360 + 360) % 360;
     }
