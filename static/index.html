@@ -214,7 +214,6 @@
       align-items: center;
       justify-content: center;
       position: relative;
-      transition: transform 0.08s linear;
       pointer-events: none;
     }
 
@@ -1994,25 +1993,42 @@
       state.followMe = false;
     });
 
+    let compassStarted = false;
+    let hasAbsoluteCompass = false;
+
     function updateUserHeading(deg) {
-      // Shortest-angle smoothing to prevent 359° -> 0° spin glitch
       const norm = ((deg % 360) + 360) % 360;
-      let diff = norm - (state.headingDeg % 360);
+      const currentMod = ((state.headingDeg % 360) + 360) % 360;
+      let diff = norm - currentMod;
       if (diff > 180) diff -= 360;
       if (diff < -180) diff += 360;
-      state.headingDeg = (state.headingDeg + diff + 360) % 360;
+
+      // 2.5-degree deadband stops magnetometer jitter when standing still
+      if (Math.abs(diff) < 2.5) return;
+
+      // Smooth low-pass filter on continuous unwrapped degrees (no 359° -> 0° spin)
+      state.headingDeg = state.headingDeg + diff * 0.22;
 
       const arrowEl = document.getElementById('userHeadingArrow');
       if (arrowEl) {
-        arrowEl.style.transform = `rotate(${Math.round(state.headingDeg)}deg)`;
+        arrowEl.style.transform = `rotate(${state.headingDeg.toFixed(1)}deg)`;
       }
     }
 
-    function handleDeviceOrientation(e) {
+    function handleAbsoluteOrientation(e) {
+      if (e.alpha === null || e.alpha === undefined) return;
+      hasAbsoluteCompass = true;
+      state.hasCompass = true;
+      updateUserHeading((360 - e.alpha) % 360);
+    }
+
+    function handleRelativeOrientation(e) {
+      // Never let relative gyro fight absolute compass on Android
+      if (hasAbsoluteCompass) return;
       let heading = null;
       if (typeof e.webkitCompassHeading === 'number') {
         heading = e.webkitCompassHeading;
-      } else if (e.alpha !== null && e.alpha !== undefined) {
+      } else if (e.absolute === true && e.alpha !== null && e.alpha !== undefined) {
         heading = (360 - e.alpha) % 360;
       }
       if (heading !== null && !Number.isNaN(heading)) {
@@ -2022,6 +2038,7 @@
     }
 
     async function startCompassWatch() {
+      if (compassStarted) return;
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         try {
           const perm = await DeviceOrientationEvent.requestPermission();
@@ -2030,8 +2047,9 @@
           return;
         }
       }
-      window.addEventListener('deviceorientationabsolute', handleDeviceOrientation, true);
-      window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+      compassStarted = true;
+      window.addEventListener('deviceorientationabsolute', handleAbsoluteOrientation, true);
+      window.addEventListener('deviceorientation', handleRelativeOrientation, true);
     }
 
     document.getElementById('btnCenter').addEventListener('click', () => {
