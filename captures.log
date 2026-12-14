@@ -1,0 +1,3 @@
+{"team_id": "LATVERIA-01", "timestamp": "2026-12-12T03:05:59.242Z", "rssi": -33, "lat": 13.0823015, "lng": 80.194337, "distance_meters": 12, "proximity_state": "SCORCHING", "source": "LIVE_BLE"}
+{"team_id": "LATVERIA-01", "timestamp": "2026-12-12T03:08:38.775Z", "rssi": -42, "lat": 13.0823591, "lng": 80.1942761, "distance_meters": 6, "proximity_state": "SCORCHING", "source": "LIVE_BLE"}
+{"team_id": "LATVERIA-01", "timestamp": "2026-12-12T03:14:16.064Z", "rssi": -53, "lat": 13.082384864159053, "lng": 80.19419445880276, "distance_meters": 3, "proximity_state": "SCORCHING", "source": "LIVE_BLE"}

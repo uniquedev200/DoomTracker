@@ -1,0 +1,1828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DOOM-TRACER // BATTLEWORLD RELIC HUNT</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root {
+      --doom-chassis: #196b3b;
+      --doom-chassis-hi: #288d52;
+      --doom-chassis-lo: #0f4726;
+      --doom-bezel: #1a221f;
+      --doom-border: #080b09;
+      --doom-steel: #46574f;
+      --doom-steel-hi: #6e857a;
+      --doom-steel-lo: #28332e;
+      --doom-crimson: #d94136;
+      --doom-crimson-hi: #f26357;
+      --doom-crimson-lo: #8f221a;
+      --doom-gold: #e6a82e;
+      --doom-gold-hi: #ffd059;
+      --doom-gold-lo: #99690f;
+      --doom-emerald: #2cc96b;
+      --doom-emerald-hi: #66f29b;
+      --doom-emerald-lo: #167a3e;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at center, #0e1c14 0%, #040705 100%);
+      font-family: 'Press Start 2P', monospace;
+      color: #e8f5ee;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      overflow-x: hidden;
+    }
+
+    .font-pixel { font-family: 'Press Start 2P', monospace; }
+    .font-vt { font-family: 'VT323', monospace; }
+
+    /* 16-Bit Pixel Handheld Casing */
+    .pixel-chassis {
+      background-color: var(--doom-chassis);
+      border: 4px solid var(--doom-border);
+      box-shadow:
+        inset 4px 4px 0px var(--doom-chassis-hi),
+        inset -4px -4px 0px var(--doom-chassis-lo),
+        0 20px 50px rgba(0, 0, 0, 0.9);
+    }
+
+    .recessed-bezel {
+      background-color: var(--doom-bezel);
+      border: 4px solid var(--doom-border);
+      box-shadow:
+        inset 3px 3px 0px #0d1210,
+        inset -3px -3px 0px #2b3833;
+    }
+
+    /* Beveled Pixel Buttons */
+    .btn-pixel {
+      border: 3px solid var(--doom-border);
+      transition: transform 0.05s steps(1);
+      cursor: pointer;
+      position: relative;
+    }
+    .btn-pixel:active { transform: translateY(2px); }
+
+    .btn-emerald {
+      background-color: var(--doom-emerald);
+      color: #06170d;
+      box-shadow: inset 2px 2px 0px var(--doom-emerald-hi), inset -2px -3px 0px var(--doom-emerald-lo);
+    }
+    .btn-gold {
+      background-color: var(--doom-gold);
+      color: #1c1203;
+      box-shadow: inset 2px 2px 0px var(--doom-gold-hi), inset -2px -3px 0px var(--doom-gold-lo);
+    }
+    .btn-crimson {
+      background-color: var(--doom-crimson);
+      color: #fff3f2;
+      box-shadow: inset 2px 2px 0px var(--doom-crimson-hi), inset -2px -3px 0px var(--doom-crimson-lo);
+    }
+    .btn-steel {
+      background-color: var(--doom-steel);
+      color: #cbd5d0;
+      box-shadow: inset 2px 2px 0px var(--doom-steel-hi), inset -2px -3px 0px var(--doom-steel-lo);
+    }
+
+    /* Left-Edge Protruding Pixel Tabs ('O', 'S', 'T') */
+    .ost-tab {
+      background-color: #f08a75;
+      color: #1c0b08;
+      border: 3px solid var(--doom-border);
+      border-radius: 4px 12px 12px 4px;
+      box-shadow: inset 2px 2px 0px #ffc2b5, inset -2px -2px 0px #b55440, 3px 3px 0px rgba(0,0,0,0.6);
+      cursor: pointer;
+    }
+    .ost-tab.tab-off {
+      background-color: #46574f;
+      color: #131a17;
+      box-shadow: inset 2px 2px 0px #687d73, inset -2px -2px 0px #27302c;
+    }
+
+    /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter */
+    #amritaMap {
+      width: 100%;
+      height: 100%;
+      background: #071712;
+      z-index: 1;
+    }
+    .tactical-tiles .leaflet-tile-pane {
+      filter: invert(92%) hue-rotate(105deg) saturate(185%) brightness(78%) contrast(125%);
+    }
+    .grid-only-tiles .leaflet-tile-pane {
+      opacity: 0.08;
+    }
+    .map-jammed-blur {
+      filter: blur(7px) contrast(140%) brightness(65%);
+      pointer-events: none;
+    }
+    .leaflet-control-attribution, .leaflet-control-zoom {
+      display: none !important;
+    }
+
+    /* CRT Scanlines & Jammed Static Interference */
+    .crt-lines {
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.24) 0px,
+        rgba(0, 0, 0, 0.24) 2px,
+        transparent 2px,
+        transparent 4px
+      );
+      pointer-events: none;
+    }
+
+    @keyframes staticNoise {
+      0% { background-position: 0 0; }
+      25% { background-position: 40px -30px; }
+      50% { background-position: -25px 35px; }
+      75% { background-position: 30px 15px; }
+      100% { background-position: 0 0; }
+    }
+    .jammed-static {
+      background-image: radial-gradient(rgba(102, 242, 155, 0.16) 1px, transparent 0),
+                        radial-gradient(rgba(217, 65, 54, 0.15) 1px, transparent 0);
+      background-size: 10px 10px;
+      animation: staticNoise 0.25s steps(2) infinite;
+      pointer-events: none;
+    }
+
+    @keyframes pixelBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-2px); }
+    }
+    .animate-pixel-bob { animation: pixelBob 1.5s steps(2) infinite; }
+
+    @keyframes screenGlitch {
+      0% { transform: translate(0, 0) skewX(0deg); filter: hue-rotate(0deg); }
+      20% { transform: translate(-5px, 2px) skewX(-4deg); filter: hue-rotate(90deg) contrast(180%); }
+      40% { transform: translate(5px, -2px) skewX(4deg); filter: invert(0.8); }
+      60% { transform: translate(-3px, -1px) skewX(-2deg); filter: hue-rotate(-90deg); }
+      80% { transform: translate(4px, 1px) skewX(2deg); }
+      100% { transform: translate(0, 0) skewX(0deg); }
+    }
+    .glitch-active {
+      animation: screenGlitch 0.22s steps(2) infinite;
+    }
+
+    @keyframes arcanePulse {
+      0%, 100% { filter: drop-shadow(0 0 2px #2cc96b); }
+      50% { filter: drop-shadow(0 0 10px #66f29b) brightness(1.25); }
+    }
+    .doom-lockon-pulse {
+      animation: arcanePulse 0.45s steps(2) infinite;
+    }
+
+    /* Custom Pixel Markers on Leaflet */
+    .pixel-marker-icon {
+      image-rendering: pixelated;
+    }
+
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #09140e; }
+    ::-webkit-scrollbar-thumb { background: #2cc96b; border: 1px solid #080b09; }
+  </style>
+</head>
+<body>
+
+  <!-- ===================================================================== -->
+  <!-- OUTER 16-BIT LATVERIAN HANDHELD CONSOLE CHASSIS                       -->
+  <!-- ===================================================================== -->
+  <div id="consoleChassis" class="pixel-chassis relative w-full max-w-[500px] rounded-lg p-3 sm:p-3.5 pt-4">
+    
+    <!-- Corner Rivets -->
+    <div class="w-2 h-2 bg-[#0f4726] border border-[#080b09] absolute top-1.5 left-1.5"></div>
+    <div class="w-2 h-2 bg-[#0f4726] border border-[#080b09] absolute bottom-1.5 right-1.5"></div>
+
+    <!-- Top Bezel Event Clock & Audio Pill -->
+    <div class="flex items-center justify-between pr-16 mb-1.5 px-1">
+      <div class="flex items-center gap-1.5">
+        <span id="roundTagPill" class="px-1.5 py-0.5 bg-[#0f4726] border-2 border-[#080b09] text-[8px] text-[#66f29b]">
+          R4: ENDGAME
+        </span>
+        <span id="eventTimerDisplay" class="px-1.5 py-0.5 bg-[#080b09] border-2 border-[#288d52] text-[8px] text-[#ffd059]">
+          45:00
+        </span>
+      </div>
+      <button id="sfxToggleBtn" type="button" class="px-1.5 py-0.5 bg-[#0f4726] border-2 border-[#080b09] text-[7.5px] text-[#66f29b] cursor-pointer">
+        SFX:ON
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- TOP-RIGHT GOLD DOCTOR DOOM CREST SCAN TRIGGER BUTTON                -->
+    <!-- =================================================================== -->
+    <button
+      id="doomCrestScanBtn"
+      type="button"
+      title="Pulse Latverian BLE / Arcane Radar Sweep"
+      class="btn-pixel btn-gold absolute -top-2 -right-2 z-40 w-14 h-12 sm:w-16 sm:h-14 rounded-md flex items-center justify-center shadow-[3px_3px_0_#080b09]"
+    >
+      <svg viewBox="0 0 16 16" class="w-9 h-9 sm:w-10 sm:h-10" shape-rendering="crispEdges">
+        <rect x="4" y="1" width="8" height="2" fill="#080b09"/>
+        <rect x="3" y="3" width="10" height="2" fill="#080b09"/>
+        <rect x="2" y="5" width="12" height="6" fill="#080b09"/>
+        <rect x="3" y="11" width="10" height="3" fill="#080b09"/>
+        <rect x="5" y="14" width="6" height="1" fill="#080b09"/>
+        <rect x="5" y="4" width="6" height="8" fill="#e6a82e"/>
+        <rect x="4" y="5" width="8" height="5" fill="#e6a82e"/>
+        <rect x="4" y="5" width="8" height="1" fill="#080b09"/>
+        <rect x="5" y="7" width="2" height="1" fill="#080b09"/>
+        <rect x="9" y="7" width="2" height="1" fill="#080b09"/>
+        <rect x="6" y="10" width="4" height="2" fill="#080b09"/>
+        <rect x="7" y="10" width="1" height="2" fill="#e6a82e"/>
+        <rect x="9" y="10" width="1" height="2" fill="#e6a82e"/>
+      </svg>
+    </button>
+
+    <!-- =================================================================== -->
+    <!-- TOP-RIGHT BOLTED STEEL CARTRIDGE (3 Ring LEDs, Scarab, RSSI LCD, 3) -->
+    <!-- =================================================================== -->
+    <div class="absolute top-6 right-1 z-30 w-[144px] sm:w-[162px] select-none">
+      <!-- 3 Lock-Ring Status LEDs + Perched Pixel Doombot Scarab -->
+      <div class="flex items-end justify-between px-2.5 -mb-0.5">
+        <div class="flex items-center gap-1.5" title="Lock Ring LEDs: Ring 1 (Outer), Ring 2 (Mid), Ring 3 (Inner)">
+          <span id="ledRing1" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 1: Locked"></span>
+          <span id="ledRing2" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 2: Locked"></span>
+          <span id="ledRing3" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 3: Locked"></span>
+        </div>
+
+        <!-- Perched Pixel Doombot Scarab -->
+        <svg viewBox="0 0 12 8" class="w-7 h-5 animate-pixel-bob" shape-rendering="crispEdges">
+          <rect x="3" y="1" width="6" height="2" fill="#d94136"/>
+          <rect x="2" y="3" width="8" height="3" fill="#a8261d"/>
+          <rect x="4" y="2" width="4" height="1" fill="#f26357"/>
+          <rect x="1" y="4" width="1" height="2" fill="#080b09"/>
+          <rect x="10" y="4" width="1" height="2" fill="#080b09"/>
+          <rect x="2" y="6" width="8" height="1" fill="#080b09"/>
+        </svg>
+      </div>
+
+      <!-- Bolted Steel LCD Module -->
+      <div class="bg-[#46574f] border-[3px] border-[#080b09] rounded-md p-1.5 shadow-[3px_3px_0_#080b09] relative">
+        <div class="w-2 h-2.5 bg-[#cbd5d0] border-2 border-[#080b09] absolute -left-2.5 top-3"></div>
+        <div class="h-1.5 w-full mb-1 border-b-2 border-[#080b09]" style="background: repeating-linear-gradient(45deg, #28332e 0px, #28332e 4px, #6e857a 4px, #6e857a 8px);"></div>
+
+        <!-- Dynamic RSSI / Lock Status LCD -->
+        <div class="bg-[#163d28] border-2 border-[#080b09] px-1.5 py-1 text-center shadow-[inset_2px_2px_0_#0b2115]">
+          <div id="cartridgeLcdText" class="font-vt text-lg sm:text-xl leading-none tracking-wider text-[#7ef7ad]">
+            LOCKED-3
+          </div>
+        </div>
+      </div>
+
+      <!-- Riveted Lower Steel Plate with Pixel Heart/Reactor Remaining Rings Counter -->
+      <button
+        id="reactorCounterBtn"
+        type="button"
+        title="Remaining Perimeter Lock Rings (Click to Open Unlock Terminal)"
+        class="w-[88%] mx-auto -mt-0.5 bg-[#46574f] hover:bg-[#53665d] border-[3px] border-[#080b09] rounded-b-md py-1.5 px-2 flex items-center justify-between shadow-[3px_3px_0_#080b09] cursor-pointer block"
+      >
+        <div class="flex flex-col gap-2">
+          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
+          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
+        </div>
+
+        <div class="relative flex items-center justify-center">
+          <svg viewBox="0 0 16 14" class="w-9 h-8" shape-rendering="crispEdges">
+            <rect x="2" y="1" width="4" height="1" fill="#080b09"/>
+            <rect x="10" y="1" width="4" height="1" fill="#080b09"/>
+            <rect x="1" y="2" width="6" height="1" fill="#080b09"/>
+            <rect x="9" y="2" width="6" height="1" fill="#080b09"/>
+            <rect x="0" y="3" width="16" height="4" fill="#080b09"/>
+            <rect x="1" y="7" width="14" height="2" fill="#080b09"/>
+            <rect x="3" y="9" width="10" height="2" fill="#080b09"/>
+            <rect x="5" y="11" width="6" height="2" fill="#080b09"/>
+            <rect x="7" y="13" width="2" height="1" fill="#080b09"/>
+            <rect x="2" y="2" width="4" height="1" fill="#f26357"/>
+            <rect x="10" y="2" width="4" height="1" fill="#f26357"/>
+            <rect x="1" y="3" width="14" height="4" fill="#d94136"/>
+            <rect x="2" y="7" width="12" height="2" fill="#d94136"/>
+            <rect x="4" y="9" width="8" height="2" fill="#d94136"/>
+            <rect x="6" y="11" width="4" height="1" fill="#d94136"/>
+          </svg>
+          <span id="remainingRingsCount" class="absolute text-[10px] font-bold text-[#66f29b] drop-shadow-[1px_1px_0_#080b09] mt-0.5">3</span>
+          <span id="reactorStatusBadge" class="absolute -top-1 -right-2 w-3.5 h-3.5 bg-[#d94136] border-2 border-[#080b09] text-[#fff] text-[8px] flex items-center justify-center font-bold leading-none">
+            !
+          </span>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
+          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
+        </div>
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- RECESSED GUNMETAL SCREEN BEZEL & AMRITA CHENNAI TACTICAL MAP        -->
+    <!-- =================================================================== -->
+    <div class="recessed-bezel relative w-full h-[365px] sm:h-[415px] rounded-sm overflow-hidden">
+      
+      <!-- Leaflet Campus Map (Amrita Vishwa Vidyapeetham, Chennai: 13.2618, 80.0273) -->
+      <div id="amritaMap" class="tactical-tiles map-jammed-blur transition-all duration-300"></div>
+
+      <!-- Jammed Static Interference Layer (Active in State 0) -->
+      <div id="jammedStaticOverlay" class="jammed-static absolute inset-0 z-[5]"></div>
+
+      <!-- CRT Scanlines Overlay -->
+      <div class="crt-lines absolute inset-0 z-[6]"></div>
+
+      <!-- TOP-LEFT HUD: Wireframe Doom Mask, 'AMRITA_1', Signal Bar & Bearing -->
+      <div class="absolute top-2.5 left-2.5 z-20 pointer-events-none flex items-start gap-2">
+        <div class="w-10 h-10 rounded-full border-2 border-[#47c99b]/80 bg-[#071712]/85 flex items-center justify-center">
+          <svg viewBox="0 0 16 16" class="w-7 h-7" shape-rendering="crispEdges">
+            <rect x="5" y="2" width="6" height="1" fill="#66f29b"/>
+            <rect x="4" y="3" width="8" height="2" fill="none" stroke="#66f29b" stroke-width="1"/>
+            <rect x="3" y="5" width="10" height="6" fill="none" stroke="#66f29b" stroke-width="1"/>
+            <rect x="4" y="11" width="8" height="2" fill="none" stroke="#66f29b" stroke-width="1"/>
+            <rect x="5" y="7" width="2" height="1" fill="#66f29b"/>
+            <rect x="9" y="7" width="2" height="1" fill="#66f29b"/>
+            <rect x="6" y="10" width="4" height="1" fill="#66f29b"/>
+          </svg>
+        </div>
+
+        <div class="space-y-1 bg-[#071712]/80 px-1.5 py-1 border border-[#2cc96b]/40">
+          <div class="text-[9px] sm:text-[10px] text-[#8ef7c0] tracking-wider">
+            AMRITA_CHN
+          </div>
+          <!-- Segmented Signal Bar -->
+          <div class="w-24 h-2.5 bg-[#0a2419] border border-[#47c99b]/80 p-0.5 flex gap-0.5">
+            <div id="sigSeg1" class="h-full flex-1 bg-[#d94136]"></div>
+            <div id="sigSeg2" class="h-full flex-1 bg-[#2cc96b]/20"></div>
+            <div id="sigSeg3" class="h-full flex-1 bg-[#2cc96b]/20"></div>
+            <div id="sigSeg4" class="h-full flex-1 bg-[#2cc96b]/20"></div>
+            <div id="sigSeg5" class="h-full flex-1 bg-[#2cc96b]/20"></div>
+          </div>
+          <div id="telemetrySubHud" class="text-[7.5px] text-[#66f29b]/90">
+            DIST: ---M | BRG: ---°
+          </div>
+        </div>
+      </div>
+
+      <!-- TOP-CENTER PEEKING DOCTOR DOOM & DYNAMIC STATUS BANNER -->
+      <div class="absolute top-[74px] sm:top-[82px] left-1/2 -translate-x-1/2 z-20 w-[245px] sm:w-[275px] pointer-events-none">
+        <!-- Pixel Cable to Cartridge -->
+        <svg viewBox="0 0 40 28" class="w-9 h-7 absolute -right-6 -top-3 z-0" shape-rendering="crispEdges">
+          <path d="M0 22 H14 V10 H28 V2 H38" fill="none" stroke="#080b09" stroke-width="6"/>
+          <path d="M0 22 H14 V10 H28 V2 H38" fill="none" stroke="#d94136" stroke-width="2.5"/>
+        </svg>
+
+        <!-- Peeking Pixel Doctor Doom Mask & Gauntlet Fingers -->
+        <div class="relative z-10 flex items-end justify-center -mb-1.5">
+          <div class="flex gap-0.5 mr-1.5 mb-0.5">
+            <span class="w-2 h-3 bg-[#9bb0a5] border-2 border-[#080b09] rounded-t-sm block"></span>
+            <span class="w-2 h-3 bg-[#9bb0a5] border-2 border-[#080b09] rounded-t-sm block"></span>
+          </div>
+
+          <svg viewBox="0 0 18 16" class="w-11 h-10 animate-pixel-bob" shape-rendering="crispEdges">
+            <rect x="5" y="0" width="8" height="2" fill="#080b09"/>
+            <rect x="3" y="2" width="12" height="2" fill="#080b09"/>
+            <rect x="2" y="4" width="14" height="10" fill="#080b09"/>
+            <rect x="5" y="1" width="8" height="2" fill="#2cc96b"/>
+            <rect x="3" y="3" width="12" height="10" fill="#196b3b"/>
+            <rect x="4" y="2" width="10" height="2" fill="#288d52"/>
+            <rect x="5" y="4" width="8" height="9" fill="#080b09"/>
+            <rect x="6" y="5" width="6" height="7" fill="#b4c4bc"/>
+            <rect x="5" y="6" width="8" height="4" fill="#b4c4bc"/>
+            <rect x="5" y="6" width="8" height="1" fill="#080b09"/>
+            <rect x="6" y="7" width="2" height="1" fill="#66f29b"/>
+            <rect x="10" y="7" width="2" height="1" fill="#66f29b"/>
+            <rect x="6" y="10" width="6" height="2" fill="#46574f"/>
+            <rect x="7" y="10" width="1" height="2" fill="#080b09"/>
+            <rect x="9" y="10" width="1" height="2" fill="#080b09"/>
+            <rect x="11" y="10" width="1" height="2" fill="#080b09"/>
+          </svg>
+
+          <div class="flex gap-0.5 ml-1.5 mb-0.5">
+            <span class="w-2 h-3 bg-[#9bb0a5] border-2 border-[#080b09] rounded-t-sm block"></span>
+            <span class="w-2 h-3 bg-[#9bb0a5] border-2 border-[#080b09] rounded-t-sm block"></span>
+          </div>
+        </div>
+
+        <!-- Dynamic Event Status Banner -->
+        <div id="statusBannerBox" class="relative z-10 bg-[#e86554] border-[3px] border-[#080b09] rounded-md px-2 py-1.5 text-center shadow-[inset_2px_2px_0_#ff9b8c,inset_-2px_-2px_0_#a63326,0_4px_0_rgba(0,0,0,0.7)]">
+          <div id="bannerLine1" class="text-[8px] sm:text-[9px] text-[#170705] leading-snug font-bold">
+            TRACKER JAMMED
+          </div>
+          <div id="bannerLine2" class="text-[8px] sm:text-[9px] text-[#170705] leading-snug font-bold">
+            3 RINGS LOCKED
+          </div>
+        </div>
+      </div>
+
+      <!-- Decoy Rejection / Walk Mode Pill Notification -->
+      <div id="mapToastBanner" class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 z-30 bg-[#080b09]/95 text-[#ffd059] border-2 border-[#e6a82e] px-2.5 py-1 text-[7.5px] whitespace-nowrap">
+        SIM WALK: CLICK CAMPUS TO MOVE
+      </div>
+
+      <!-- BOTTOM-RIGHT CONCENTRIC DOOM-WEB PROXIMITY RADAR -->
+      <div
+        id="doomWebRadarBox"
+        title="Concentric Doom-Web Proximity Radar (Click to Ping)"
+        class="absolute bottom-2.5 right-2.5 z-20 w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#050c09] border-[3px] border-[#080b09] shadow-[0_0_0_2px_#288d52,inset_0_0_14px_rgba(44,201,107,0.35)] overflow-hidden cursor-pointer"
+      >
+        <canvas id="doomWebRadarCanvas" class="w-full h-full block"></canvas>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- LEFT-EDGE PROTRUDING PIXEL TABS ('O', 'S', 'T')                     -->
+    <!-- =================================================================== -->
+    <div class="absolute left-0.5 top-[162px] sm:top-[178px] z-30 flex flex-col gap-2">
+      <button
+        type="button"
+        data-ost="O"
+        title="O (Overlay): Toggle 150m/40m Perimeter Zones & Decoy Beacons"
+        class="ost-tab w-10 sm:w-11 h-9 sm:h-10 flex items-center justify-center text-xs sm:text-sm font-bold"
+      >
+        O
+      </button>
+      <button
+        type="button"
+        data-ost="S"
+        title="S (Signal): Toggle Live RSSI Bearing Vector & Distance Line"
+        class="ost-tab w-10 sm:w-11 h-9 sm:h-10 flex items-center justify-center text-xs sm:text-sm font-bold"
+      >
+        S
+      </button>
+      <button
+        type="button"
+        data-ost="T"
+        title="T (Tracer): Toggle Bottom-Right Doom-Web Radar & Sonar Beeps"
+        class="ost-tab w-10 sm:w-11 h-9 sm:h-10 flex items-center justify-center text-xs sm:text-sm font-bold"
+      >
+        T
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- BOTTOM-LEFT FULL-BODY 16-BIT DOCTOR DOOM SPRITE ON HEX PEDESTAL     -->
+    <!-- =================================================================== -->
+    <button
+      id="doomCharacterBtn"
+      type="button"
+      title="Victor Von Doom // Pulses with Arcane Energy as BLE Proximity Climbs"
+      class="absolute left-1 bottom-1 z-30 w-[86px] sm:w-[96px] h-[96px] sm:h-[104px] flex items-end justify-center cursor-pointer focus:outline-none"
+    >
+      <svg id="doomCharacterSvg" viewBox="0 0 28 32" class="w-full h-full drop-shadow-[2px_3px_0_#080b09]" shape-rendering="crispEdges">
+        <!-- Hexagonal Steel Pedestal -->
+        <polygon points="4,25 9,22 19,22 24,25 24,29 19,31 9,31 4,29" fill="#46574f" stroke="#080b09" stroke-width="1.5"/>
+        <polygon points="5,25 9,23 19,23 23,25 19,27 9,27" fill="#6e857a"/>
+        <!-- Armored Boots -->
+        <rect x="9" y="22" width="4" height="4" fill="#6e857a" stroke="#080b09" stroke-width="1"/>
+        <rect x="15" y="22" width="4" height="4" fill="#6e857a" stroke="#080b09" stroke-width="1"/>
+        <!-- Green Cloak & Tunic -->
+        <rect x="7" y="11" width="14" height="11" fill="#080b09"/>
+        <rect x="8" y="12" width="12" height="9" fill="#196b3b"/>
+        <rect x="10" y="12" width="8" height="9" fill="#2cc96b"/>
+        <!-- Gold Belt & Clasps -->
+        <rect x="8" y="16" width="12" height="2" fill="#e6a82e"/>
+        <rect x="13" y="16" width="2" height="2" fill="#080b09"/>
+        <rect x="9" y="11" width="2" height="2" fill="#ffd059"/>
+        <rect x="17" y="11" width="2" height="2" fill="#ffd059"/>
+        <!-- Chest & Gauntlets -->
+        <rect x="10" y="11" width="8" height="5" fill="#9bb0a5"/>
+        <rect x="6" y="11" width="3" height="6" fill="#6e857a" stroke="#080b09" stroke-width="1"/>
+        <rect x="19" y="10" width="4" height="4" fill="#9bb0a5" stroke="#080b09" stroke-width="1"/>
+        <!-- Arcane Emerald Orb -->
+        <rect id="doomOrbOuter" x="21" y="7" width="4" height="4" fill="#2cc96b" stroke="#080b09" stroke-width="1"/>
+        <rect id="doomOrbInner" x="22" y="8" width="2" height="2" fill="#b8ffd4"/>
+        <!-- Hooded Iron Mask -->
+        <rect x="8" y="1" width="12" height="2" fill="#080b09"/>
+        <rect x="6" y="3" width="16" height="8" fill="#080b09"/>
+        <rect x="7" y="2" width="14" height="8" fill="#2cc96b"/>
+        <rect x="8" y="2" width="12" height="2" fill="#66f29b"/>
+        <rect x="9" y="4" width="10" height="6" fill="#cbd5d0"/>
+        <rect x="9" y="5" width="10" height="1" fill="#080b09"/>
+        <rect x="10" y="6" width="2" height="1.5" fill="#2cc96b"/>
+        <rect x="15" y="6" width="2" height="1.5" fill="#2cc96b"/>
+        <rect x="11" y="8.5" width="6" height="1.5" fill="#46574f"/>
+      </svg>
+    </button>
+
+    <!-- =================================================================== -->
+    <!-- CLEAN 4-COLUMN RETRO BUTTON DECK (ONLY EVENT-ESSENTIAL CONTROLS)    -->
+    <!-- =================================================================== -->
+    <div class="mt-3 pl-[84px] sm:pl-[94px] pr-0.5">
+      <div class="grid grid-cols-[44px_1.15fr_1fr_0.95fr] sm:grid-cols-[50px_1.15fr_1fr_0.95fr] gap-1.5 sm:gap-2">
+        
+        <!-- COLUMN 1: Lock Ring Quick-Unlock Triggers ('L.1', 'L.2', 'L.3') -->
+        <div class="flex flex-col gap-1.5">
+          <button
+            id="btnL1"
+            type="button"
+            title="Level 1: Spectrogram Code Unlock"
+            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
+          >
+            L.1
+          </button>
+          <button
+            id="btnL2"
+            type="button"
+            title="Level 2: Beacon Device Name & UUID Unlock"
+            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
+          >
+            L.2
+          </button>
+          <button
+            id="btnL3"
+            type="button"
+            title="Level 3: Leftover Code Hidden Key Unlock"
+            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
+          >
+            L.3
+          </button>
+        </div>
+
+        <!-- COLUMN 2: Core Event Terminals ('UNLOCK', 'TARGET', 'PODIUM') -->
+        <div class="flex flex-col gap-1.5">
+          <button
+            id="btnUnlock"
+            type="button"
+            class="btn-pixel btn-emerald h-7 sm:h-8 rounded-full text-[8px] sm:text-[9px] flex items-center justify-center font-bold tracking-tight"
+          >
+            UNLOCK
+          </button>
+          <button
+            id="btnTarget"
+            type="button"
+            class="btn-pixel btn-emerald h-7 sm:h-8 rounded-full text-[8px] sm:text-[9px] flex items-center justify-center font-bold tracking-tight"
+          >
+            TARGET
+          </button>
+          <button
+            id="btnPodium"
+            type="button"
+            class="btn-pixel btn-emerald h-7 sm:h-8 rounded-full text-[8px] sm:text-[9px] flex items-center justify-center font-bold tracking-tight"
+          >
+            PODIUM
+          </button>
+        </div>
+
+        <!-- COLUMN 3: Map & Sensor Controls ('SAT MAP', 'BLE SIM', 'CENTER') -->
+        <div class="flex flex-col gap-1.5">
+          <button
+            id="btnSatMap"
+            type="button"
+            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            SAT MAP
+          </button>
+          <button
+            id="btnBleSim"
+            type="button"
+            class="btn-pixel btn-steel h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            BLE SIM
+          </button>
+          <button
+            id="btnCenter"
+            type="button"
+            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            CENTER
+          </button>
+        </div>
+
+        <!-- COLUMN 4: Round 3/4 & Organizer Controls ('R3/R4', 'GLITCH', 'GM CFG') -->
+        <div class="flex flex-col gap-1.5">
+          <button
+            id="btnR3R4"
+            type="button"
+            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            R3/R4
+          </button>
+          <button
+            id="btnGlitch"
+            type="button"
+            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            GLITCH
+          </button>
+          <button
+            id="btnGmCfg"
+            type="button"
+            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            GM CFG
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- RETRO 16-BIT TERMINAL MODAL (UNLOCK / TARGET / PODIUM / R3 / GM)    -->
+    <!-- =================================================================== -->
+    <div
+      id="terminalModal"
+      class="hidden absolute inset-2.5 z-50 bg-[#07140d]/95 border-[4px] border-[#080b09] rounded-md flex flex-col shadow-[0_0_0_4px_#2cc96b,0_14px_35px_rgba(0,0,0,0.95)]"
+    >
+      <div class="bg-[#196b3b] border-b-[3px] border-[#080b09] px-3 py-2 flex items-center justify-between">
+        <span id="terminalModalTitle" class="text-[9px] sm:text-[10px] text-[#ffd059] tracking-wider">
+          DOOM-TRACER TERMINAL
+        </span>
+        <button id="closeTerminalBtn" type="button" class="btn-pixel btn-crimson px-2 py-0.5 text-[9px]">
+          X
+        </button>
+      </div>
+      <div id="terminalModalBody" class="flex-1 overflow-y-auto p-3 text-[8.5px] sm:text-[9.5px] leading-relaxed space-y-2.5"></div>
+    </div>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- FULL-SCREEN AFTER-EFFECT CUTSCENE 1: 'TIMELINE STRANDED' (R3 RANKS 6+) -->
+  <!-- ===================================================================== -->
+  <div
+    id="timelineStrandedOverlay"
+    class="hidden fixed inset-0 z-[100] bg-[#1a0404]/95 flex flex-col items-center justify-center p-6 text-center border-[8px] border-[#d94136]"
+  >
+    <div class="crt-lines fixed inset-0"></div>
+    <div class="relative z-10 max-w-lg space-y-4">
+      <div class="inline-block px-3 py-1 bg-[#d94136] text-[#080b09] text-xs font-bold border-2 border-[#080b09]">
+        ROUND 3: CIVIL WAR // ZERO HOUR
+      </div>
+      <h1 class="text-2xl sm:text-4xl text-[#f26357] tracking-wider drop-shadow-[3px_3px_0_#080b09]">
+        TIMELINE STRANDED
+      </h1>
+      <p class="text-[10px] sm:text-xs text-[#ffc2b5] leading-relaxed">
+        LIFEBOAT CAPACITY EXCEEDED. RANK 6+ TERMINALS SEVERED FROM THE BATTLEWORLD MATRIX.
+      </p>
+      <div class="p-3 bg-[#2b0909] border-2 border-[#f26357] text-[9px] text-[#ffd059]">
+        "ONLY THE TOP FIVE SURVIVE DOOM'S SELECTION."
+      </div>
+      <button
+        id="dismissStrandedBtn"
+        type="button"
+        class="btn-pixel btn-gold px-4 py-2 text-[10px] font-bold mt-4"
+      >
+        [ORGANIZER] DISMISS LOCKOUT
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- FULL-SCREEN AFTER-EFFECT CUTSCENE 2: 'BATTLEWORLD OVERRIDE' FINALE     -->
+  <!-- ===================================================================== -->
+  <div
+    id="battleworldFinaleOverlay"
+    class="hidden fixed inset-0 z-[110] bg-[#040f09]/95 flex flex-col items-center justify-center p-5 text-center border-[8px] border-[#2cc96b]"
+  >
+    <div class="crt-lines fixed inset-0"></div>
+    <div class="relative z-10 max-w-xl w-full space-y-3">
+      <!-- Pixel Doctor Doom Crest -->
+      <svg viewBox="0 0 16 16" class="w-14 h-14 mx-auto" shape-rendering="crispEdges">
+        <rect x="4" y="1" width="8" height="2" fill="#2cc96b"/>
+        <rect x="3" y="3" width="10" height="10" fill="#196b3b"/>
+        <rect x="5" y="4" width="6" height="8" fill="#cbd5d0"/>
+        <rect x="5" y="6" width="6" height="1" fill="#080b09"/>
+        <rect x="5" y="7" width="2" height="1" fill="#66f29b"/>
+        <rect x="9" y="7" width="2" height="1" fill="#66f29b"/>
+        <rect x="6" y="10" width="4" height="2" fill="#46574f"/>
+      </svg>
+
+      <div class="text-[9px] sm:text-[10px] text-[#ffd059] tracking-widest">
+        UNIVERSAL LAB & TRACKER HIJACK
+      </div>
+      <h1 class="text-lg sm:text-2xl text-[#66f29b] leading-snug drop-shadow-[3px_3px_0_#080b09]">
+        BATTLEWORLD OVERRIDE — SIMULATION COMPLETE
+      </h1>
+      <p class="text-[8.5px] sm:text-[10px] text-[#b8f5d1]">
+        "KNEEL BEFORE DOOM. THE RELIC IS RECLAIMED. BEHOLD YOUR CHAMPIONS:"
+      </p>
+
+      <!-- Podium Winners List -->
+      <div id="finalePodiumList" class="space-y-2 text-left bg-[#081c11] border-[3px] border-[#2cc96b] p-3">
+        <!-- Populated dynamically -->
+      </div>
+
+      <button
+        id="dismissFinaleBtn"
+        type="button"
+        class="btn-pixel btn-crimson px-4 py-2 text-[9px] font-bold"
+      >
+        [ORGANIZER] RESET SIMULATION LOCK
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * DOOM-TRACER // BATTLEWORLD RELIC HUNT ENGINE
+     * Amrita Vishwa Vidyapeetham, Chennai (13.2618, 80.0273)
+     * Implements Rounds 3 & 4 progressive ring unlocks, Leaflet campus tracking,
+     * BLE / GPS / Walk Simulator, Decoy Beacon rejection, Podium Verification, and Cutscenes.
+     */
+
+    // =========================================================================
+    // 1. 16-BIT CHIPTUNE & SONAR WEB AUDIO ENGINE
+    // =========================================================================
+    class DoomAudio {
+      constructor() {
+        this.enabled = true;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playTone(freq, dur = 0.08, type = 'square', slide = null, vol = 0.06) {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slide) osc.frequency.exponentialRampToValueAtTime(slide, now + dur);
+          gain.gain.setValueAtTime(vol, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + dur);
+        } catch (e) {}
+      }
+
+      click() { this.playTone(540, 0.05, 'square', 720); }
+
+      ringShatter() {
+        this.playTone(620, 0.07, 'sawtooth', 180, 0.08);
+        setTimeout(() => this.playTone(880, 0.09, 'square', 1180, 0.07), 75);
+      }
+
+      sonarPing(isPrecisionLock = false) {
+        if (!state.ost.T) return;
+        if (isPrecisionLock) {
+          this.playTone(1046, 0.06, 'square', 1318, 0.065);
+        } else {
+          this.playTone(660, 0.07, 'sine', 880, 0.045);
+        }
+      }
+
+      decoyReject() {
+        this.playTone(220, 0.14, 'sawtooth', 130, 0.08);
+        setTimeout(() => this.playTone(180, 0.16, 'sawtooth', 110, 0.08), 150);
+      }
+
+      staticBurst() {
+        this.playTone(140, 0.25, 'sawtooth', 95, 0.09);
+      }
+    }
+
+    const sfx = new DoomAudio();
+
+    // =========================================================================
+    // 2. EVENT CONFIGURATION & AMRITA CHENNAI COORDINATES
+    // =========================================================================
+    const AMRITA_CENTER = [13.2618, 80.0273];
+
+    const CAMPUS_LANDMARKS = [
+      { name: 'MAIN ACADEMIC BLOCK', lat: 13.2622, lng: 80.0271 },
+      { name: 'CENTRAL COMPUTING LAB', lat: 13.2615, lng: 80.0268 },
+      { name: 'ADMIN COURTYARD', lat: 13.2619, lng: 80.0276 },
+      { name: 'LIBRARY PLAZA', lat: 13.2612, lng: 80.0278 },
+      { name: 'HOSTELS ROAD', lat: 13.2626, lng: 80.0282 },
+    ];
+
+    const state = {
+      // Event Secrets (Editable by Organizer in GM CFG)
+      secrets: {
+        lvl1Code: 'DOOM42',
+        lvl2Name: 'LATVERIA-RELIC-01',
+        lvl2Uuid: '4d4f4f44-0001-4c41-5456-455249410001',
+        lvl3Key: 'DOOM-8492',
+        usbHardwareSecret: 'USB-HID-LATVERIA-99',
+      },
+
+      // Progressive Unlock Rings (0 = Jammed, 1 = Lvl1 Coarse 150m, 2 = Lvl2 Armed 40m, 3 = Lvl3 Live BLE)
+      ring1Unlocked: false,
+      ring2Unlocked: false,
+      ring3Unlocked: false,
+
+      // Target USB & Decoy Beacons on Amrita Chennai Campus
+      targetUsb: { lat: 13.26205, lng: 80.02745 }, // Near Main Academic Courtyard
+      coarseCenter: { lat: 13.26185, lng: 80.02735 },
+      decoys: [
+        { id: 'DECOY-STARK-99', uuid: '0000-STARK-FAKE-0099', lat: 13.26145, lng: 80.02755, rejected: false },
+        { id: 'DECOY-HYDRA-07', uuid: '0000-HYDRA-FAKE-0007', lat: 13.26235, lng: 80.02695, rejected: false },
+      ],
+
+      // Team Simulated/GPS Position (Starts at Central Computing Lab)
+      teamPos: { lat: 13.2615, lng: 80.0268 },
+      simWalkActive: false,
+      relocateUsbMode: false,
+      mapStyleMode: 0, // 0: Tactical Dark Emerald, 1: Satellite/Clean OSM, 2: Grid Only
+
+      // Left-Edge Protruding OST Toggles
+      ost: {
+        O: true, // Overlay: 150m / 40m zones & decoy markers
+        S: true, // Signal: RSSI bearing vector line
+        T: true, // Tracer: Bottom-right Doom-Web radar & sonar beeps
+      },
+
+      // Telemetry Metrics
+      distanceMeters: 999,
+      bearingDeg: 0,
+      rssiDbm: -99,
+      precisionLock: false,
+      decoyRejectLog: [],
+
+      // Round 3 Lifeboat Standings & Round 4 Timer
+      roundMode: 'R4', // 'R3' or 'R4'
+      r4SecondsLeft: 45 * 60,
+      lifeboatTeams: [
+        { rank: 1, team: 'DOOMBOT-ALPHA', score: 940 },
+        { rank: 2, team: 'LATVERIA_SEC', score: 895 },
+        { rank: 3, team: 'IRON_SOVEREIGN', score: 860 },
+        { rank: 4, team: 'HEX_CIPHER', score: 830 },
+        { rank: 5, team: 'ARCANE_ROOT', score: 810 },
+        { rank: 6, team: 'STARK_ECHO', score: 795 },
+        { rank: 7, team: 'WAKANDA_NODE', score: 760 },
+      ],
+
+      // Podium Finishers (1st, 2nd, 3rd Place)
+      podium: [
+        { place: 1, title: "GOD-EMPEROR'S CHAMPION", team: null, time: null },
+        { place: 2, title: 'PRIME BARON OF BATTLEWORLD', team: null, time: null },
+        { place: 3, title: 'LATVERIAN SOVEREIGN', team: null, time: null },
+      ],
+
+      // Radar animation state
+      radarAngle: 0,
+      sonarTickCounter: 0,
+    };
+
+    // =========================================================================
+    // 3. LEAFLET MAP INITIALIZATION (AMRITA VISHWA VIDYAPEETHAM, CHENNAI)
+    // =========================================================================
+    const map = L.map('amritaMap', {
+      center: AMRITA_CENTER,
+      zoom: 17,
+      zoomControl: false,
+      attributionControl: false,
+    });
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+    }).addTo(map);
+
+    // Layer Groups
+    const landmarkLayer = L.layerGroup().addTo(map);
+    const zoneOverlayLayer = L.layerGroup().addTo(map);
+    const signalVectorLayer = L.layerGroup().addTo(map);
+    const entityLayer = L.layerGroup().addTo(map);
+
+    // Pixel Marker SVG Generators
+    function createPixelDivIcon(bgHex, labelText, isPulsing = false) {
+      return L.divIcon({
+        className: 'pixel-marker-icon',
+        html: `
+          <div style="
+            background:${bgHex};
+            border:2px solid #080b09;
+            color:#080b09;
+            font-family:'Press Start 2P',monospace;
+            font-size:6px;
+            padding:2px 4px;
+            white-space:nowrap;
+            box-shadow:2px 2px 0 #080b09;
+            ${isPulsing ? 'animation: arcanePulse 0.5s infinite;' : ''}
+          ">${labelText}</div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [18, 10],
+      });
+    }
+
+    // Render Campus Landmarks
+    CAMPUS_LANDMARKS.forEach((lm) => {
+      L.marker([lm.lat, lm.lng], {
+        icon: createPixelDivIcon('#6e857a', lm.name),
+        interactive: false,
+      }).addTo(landmarkLayer);
+    });
+
+    // Haversine Distance (meters) & Bearing (degrees)
+    function computeGeoTelemetry(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      const dist = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+      const y = Math.sin(dLon) * Math.cos(toRad(lat2));
+      const x =
+        Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+        Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLon);
+      const brg = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+
+      // Simulated RSSI (-42 dBm at 0m down to -96 dBm at 150m+)
+      const rssi = Math.max(-98, Math.min(-40, Math.round(-42 - dist * 0.45)));
+      return { dist: Math.round(dist), brg: Math.round(brg), rssi };
+    }
+
+    // =========================================================================
+    // 4. SYNC MAP LAYERS, TELEMETRY & HARDWARE HUD
+    // =========================================================================
+    function refreshTrackerState() {
+      const mapEl = document.getElementById('amritaMap');
+      const staticEl = document.getElementById('jammedStaticOverlay');
+
+      // Blurred/Jammed until Ring 1 shatters
+      if (!state.ring1Unlocked) {
+        mapEl.classList.add('map-jammed-blur');
+        staticEl.classList.remove('hidden');
+      } else {
+        mapEl.classList.remove('map-jammed-blur');
+        staticEl.classList.add('hidden');
+      }
+
+      // Compute live distance & RSSI from teamPos to hidden USB
+      const geo = computeGeoTelemetry(
+        state.teamPos.lat,
+        state.teamPos.lng,
+        state.targetUsb.lat,
+        state.targetUsb.lng
+      );
+      state.distanceMeters = geo.dist;
+      state.bearingDeg = geo.brg;
+      state.rssiDbm = geo.rssi;
+      state.precisionLock = state.ring3Unlocked && state.distanceMeters <= 12;
+
+      // Check proximity to Decoy Beacons when Ring 3 is active
+      if (state.ring3Unlocked) {
+        state.decoys.forEach((dec) => {
+          const dDec = computeGeoTelemetry(state.teamPos.lat, state.teamPos.lng, dec.lat, dec.lng).dist;
+          if (dDec <= 14 && !dec.rejected) {
+            dec.rejected = true;
+            state.decoyRejectLog.unshift(`REJECTED ${dec.id} (${dec.uuid}) @ ${dDec}M`);
+            showMapToast(`DECOY SIGNAL REJECTED — INVALID UUID (${dec.id})`);
+            sfx.decoyReject();
+          } else if (dDec > 20) {
+            dec.rejected = false;
+          }
+        });
+      }
+
+      // Update Cartridge LEDs & Remaining Rings Counter
+      const rem = (state.ring1Unlocked ? 0 : 1) + (state.ring2Unlocked ? 0 : 1) + (state.ring3Unlocked ? 0 : 1);
+      document.getElementById('remainingRingsCount').textContent = rem;
+      document.getElementById('reactorStatusBadge').textContent = rem === 0 ? '✓' : '!';
+      document.getElementById('reactorStatusBadge').style.backgroundColor = rem === 0 ? '#2cc96b' : '#d94136';
+
+      document.getElementById('ledRing1').style.backgroundColor = state.ring1Unlocked ? '#2cc96b' : '#d94136';
+      document.getElementById('ledRing2').style.backgroundColor = state.ring2Unlocked ? '#2cc96b' : '#d94136';
+      document.getElementById('ledRing3').style.backgroundColor = state.ring3Unlocked ? '#2cc96b' : '#d94136';
+
+      // Update Column 1 Quick-Unlock Button Colors ('L.1', 'L.2', 'L.3')
+      document.getElementById('btnL1').className = `btn-pixel ${state.ring1Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
+      document.getElementById('btnL2').className = `btn-pixel ${state.ring2Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
+      document.getElementById('btnL3').className = `btn-pixel ${state.ring3Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
+
+      // Update Cartridge LCD & Peeking Doom Alert Banner
+      const lcd = document.getElementById('cartridgeLcdText');
+      const b1 = document.getElementById('bannerLine1');
+      const b2 = document.getElementById('bannerLine2');
+      const bannerBox = document.getElementById('statusBannerBox');
+      const doomSvg = document.getElementById('doomCharacterSvg');
+
+      if (!state.ring1Unlocked) {
+        lcd.textContent = 'LOCKED-3';
+        b1.textContent = 'TRACKER JAMMED';
+        b2.textContent = '3 RINGS LOCKED';
+        bannerBox.style.backgroundColor = '#e86554';
+      } else if (!state.ring2Unlocked) {
+        lcd.textContent = 'ZONE-150M';
+        b1.textContent = 'RING 1 SHATTERED';
+        b2.textContent = '150M SECTOR ZONE';
+        bannerBox.style.backgroundColor = '#e6a82e';
+      } else if (!state.ring3Unlocked) {
+        lcd.textContent = 'ARMED-40M';
+        b1.textContent = 'RING 2 SHATTERED';
+        b2.textContent = 'TARGET ARMED // KEY REQ';
+        bannerBox.style.backgroundColor = '#e6a82e';
+      } else if (state.precisionLock) {
+        lcd.textContent = 'LOCK-ON!';
+        b1.textContent = 'PRECISION LOCK-ON';
+        b2.textContent = `RELIC <12M (${state.distanceMeters}M)`;
+        bannerBox.style.backgroundColor = '#66f29b';
+      } else {
+        lcd.textContent = `${state.rssiDbm} dBm`;
+        b1.textContent = 'RING 3 SHATTERED';
+        b2.textContent = `BLE ACTIVE // ${state.distanceMeters}M`;
+        bannerBox.style.backgroundColor = '#2cc96b';
+      }
+
+      // Bottom-left Doctor Doom sprite arcane pulse when BLE proximity climbs
+      if (state.precisionLock || (state.ring3Unlocked && state.distanceMeters < 35)) {
+        doomSvg.classList.add('doom-lockon-pulse');
+      } else {
+        doomSvg.classList.remove('doom-lockon-pulse');
+      }
+
+      // Top-left Signal Strength Bars & Bearing HUD
+      const bars = [
+        state.ring1Unlocked,
+        state.ring2Unlocked,
+        state.ring3Unlocked,
+        state.ring3Unlocked && state.distanceMeters < 45,
+        state.precisionLock,
+      ];
+      bars.forEach((active, idx) => {
+        const seg = document.getElementById(`sigSeg${idx + 1}`);
+        seg.style.backgroundColor = active ? '#66f29b' : 'rgba(44,201,107,0.18)';
+      });
+
+      document.getElementById('telemetrySubHud').textContent = state.ring3Unlocked
+        ? `DIST: ${state.distanceMeters}M | BRG: ${state.bearingDeg}°`
+        : state.ring2Unlocked
+        ? 'DIST: ~40M | BLE LOCKED'
+        : state.ring1Unlocked
+        ? 'DIST: ~150M | COARSE'
+        : 'DIST: ---M | BRG: ---°';
+
+      // Redraw Leaflet Perimeter Circles, Decoys, Team Marker, and Bearing Vector
+      zoneOverlayLayer.clearLayers();
+      signalVectorLayer.clearLayers();
+      entityLayer.clearLayers();
+
+      // Team Marker
+      L.marker([state.teamPos.lat, state.teamPos.lng], {
+        icon: createPixelDivIcon('#ffd059', 'TEAM'),
+      }).addTo(entityLayer);
+
+      // 'O' Tab: 150m / 40m Perimeter Zones & Decoy Beacons
+      if (state.ost.O) {
+        if (state.ring1Unlocked && !state.ring2Unlocked) {
+          L.circle([state.coarseCenter.lat, state.coarseCenter.lng], {
+            radius: 150,
+            color: '#e6a82e',
+            weight: 2,
+            dashArray: '6,4',
+            fillColor: '#e6a82e',
+            fillOpacity: 0.12,
+          }).addTo(zoneOverlayLayer);
+        }
+
+        if (state.ring2Unlocked) {
+          L.circle([state.targetUsb.lat, state.targetUsb.lng], {
+            radius: 40,
+            color: state.precisionLock ? '#66f29b' : '#2cc96b',
+            weight: 2,
+            dashArray: state.precisionLock ? null : '5,4',
+            fillColor: '#2cc96b',
+            fillOpacity: state.precisionLock ? 0.24 : 0.14,
+          }).addTo(zoneOverlayLayer);
+
+          // Show Decoy Beacons
+          state.decoys.forEach((dec) => {
+            L.marker([dec.lat, dec.lng], {
+              icon: createPixelDivIcon('#d94136', dec.id),
+            }).addTo(zoneOverlayLayer);
+          });
+        }
+      }
+
+      // 'S' Tab: Live RSSI Bearing Vector & Target Relic Pin (when Ring 3 unlocked)
+      if (state.ring3Unlocked) {
+        if (state.ost.S) {
+          L.polyline(
+            [
+              [state.teamPos.lat, state.teamPos.lng],
+              [state.targetUsb.lat, state.targetUsb.lng],
+            ],
+            {
+              color: state.precisionLock ? '#66f29b' : '#ffd059',
+              weight: 3,
+              dashArray: '6,6',
+            }
+          ).addTo(signalVectorLayer);
+        }
+
+        if (state.precisionLock) {
+          L.marker([state.targetUsb.lat, state.targetUsb.lng], {
+            icon: createPixelDivIcon('#66f29b', 'RELIC USB', true),
+          }).addTo(entityLayer);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. BOTTOM-RIGHT CONCENTRIC DOOM-WEB PROXIMITY RADAR RENDERER
+    // =========================================================================
+    const radarCanvas = document.getElementById('doomWebRadarCanvas');
+    const radarCtx = radarCanvas.getContext('2d');
+
+    function resizeRadar() {
+      const rect = radarCanvas.getBoundingClientRect();
+      radarCanvas.width = Math.max(48, Math.floor(rect.width / 2));
+      radarCanvas.height = Math.max(48, Math.floor(rect.height / 2));
+    }
+    window.addEventListener('resize', resizeRadar);
+
+    function renderDoomWebRadar() {
+      const w = radarCanvas.width;
+      const h = radarCanvas.height;
+      const cx = Math.floor(w / 2);
+      const cy = Math.floor(h / 2);
+      const maxR = Math.min(cx, cy) - 2;
+
+      radarCtx.fillStyle = '#040c08';
+      radarCtx.fillRect(0, 0, w, h);
+
+      if (!state.ost.T) {
+        radarCtx.fillStyle = '#46574f';
+        radarCtx.font = '6px monospace';
+        radarCtx.fillText('RADAR OFF', 6, cy);
+        requestAnimationFrame(renderDoomWebRadar);
+        return;
+      }
+
+      // Concentric Doom-Web Rings (Pulse faster in Precision Lock Mode!)
+      const pulseOffset = state.precisionLock ? Math.sin(Date.now() / 90) * 1.5 : 0;
+      radarCtx.strokeStyle = state.precisionLock ? '#66f29b' : '#265c42';
+      radarCtx.lineWidth = 1;
+
+      for (let r = 5; r <= maxR; r += 5) {
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, Math.max(2, r + pulseOffset), 0, Math.PI * 2);
+        radarCtx.stroke();
+      }
+
+      // 8 Radial Web Spokes
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        radarCtx.beginPath();
+        radarCtx.moveTo(cx, cy);
+        radarCtx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+        radarCtx.stroke();
+      }
+
+      // Sweep Speed: Erratic rapid spin when Ring 1 is locked; smooth directional sweep once unlocked
+      if (!state.ring1Unlocked) {
+        state.radarAngle += (Math.random() - 0.35) * 0.45;
+        radarCtx.strokeStyle = '#d94136';
+      } else {
+        state.radarAngle = (state.radarAngle + (state.precisionLock ? 0.14 : 0.045)) % (Math.PI * 2);
+        radarCtx.strokeStyle = '#66f29b';
+      }
+
+      radarCtx.lineWidth = 1.5;
+      radarCtx.beginPath();
+      radarCtx.moveTo(cx, cy);
+      radarCtx.lineTo(cx + Math.cos(state.radarAngle) * maxR, cy + Math.sin(state.radarAngle) * maxR);
+      radarCtx.stroke();
+
+      // Directional Target Blip when Ring 3 BLE Tracking is Enabled
+      if (state.ring3Unlocked) {
+        const rad = ((state.bearingDeg - 90) * Math.PI) / 180;
+        const normDist = Math.min(1, state.distanceMeters / 80);
+        const bx = cx + Math.cos(rad) * (normDist * (maxR - 4));
+        const by = cy + Math.sin(rad) * (normDist * (maxR - 4));
+
+        radarCtx.fillStyle = state.precisionLock ? '#ffd059' : '#66f29b';
+        radarCtx.fillRect(Math.round(bx) - 2, Math.round(by) - 2, 4, 4);
+
+        // Accelerating Sonar Audio Beeps as distance closes
+        state.sonarTickCounter++;
+        const beepInterval = state.precisionLock ? 18 : state.distanceMeters < 40 ? 45 : 95;
+        if (state.sonarTickCounter >= beepInterval) {
+          state.sonarTickCounter = 0;
+          sfx.sonarPing(state.precisionLock);
+        }
+      }
+
+      requestAnimationFrame(renderDoomWebRadar);
+    }
+
+    // =========================================================================
+    // 6. CAMPUS WALK / ARROW-KEY / GPS / WEB BLUETOOTH CONTROLS
+    // =========================================================================
+    function showMapToast(msg) {
+      const el = document.getElementById('mapToastBanner');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    map.on('click', (e) => {
+      if (state.relocateUsbMode) {
+        state.targetUsb = { lat: e.latlng.lat, lng: e.latlng.lng };
+        state.coarseCenter = { lat: e.latlng.lat + 0.0002, lng: e.latlng.lng - 0.0002 };
+        state.relocateUsbMode = false;
+        showMapToast('HIDDEN USB RELOCATED ON AMRITA CAMPUS!');
+        sfx.ringShatter();
+        refreshTrackerState();
+        return;
+      }
+
+      if (state.simWalkActive) {
+        state.teamPos = { lat: e.latlng.lat, lng: e.latlng.lng };
+        sfx.click();
+        refreshTrackerState();
+      }
+    });
+
+    // Keyboard Arrow Keys for Campus Walk Simulation
+    window.addEventListener('keydown', (e) => {
+      if (!state.simWalkActive) return;
+      const step = 0.00009; // ~10 meters per key press
+      if (e.key === 'ArrowUp') state.teamPos.lat += step;
+      else if (e.key === 'ArrowDown') state.teamPos.lat -= step;
+      else if (e.key === 'ArrowLeft') state.teamPos.lng -= step;
+      else if (e.key === 'ArrowRight') state.teamPos.lng += step;
+      else return;
+      refreshTrackerState();
+    });
+
+    // =========================================================================
+    // 7. TERMINAL MODALS (UNLOCK L1-L3, TARGET PROFILE, PODIUM, R3/R4, GM CFG)
+    // =========================================================================
+    const modal = document.getElementById('terminalModal');
+    const modalTitle = document.getElementById('terminalModalTitle');
+    const modalBody = document.getElementById('terminalModalBody');
+
+    function openTerminal(title, html) {
+      modalTitle.textContent = title;
+      modalBody.innerHTML = html;
+      modal.classList.remove('hidden');
+      sfx.click();
+    }
+
+    document.getElementById('closeTerminalBtn').addEventListener('click', () => {
+      modal.classList.add('hidden');
+      sfx.click();
+    });
+
+    // UNLOCK TERMINAL (Levels 1, 2, 3)
+    function openUnlockTerminal(focusStep = 1) {
+      openTerminal(
+        'DOOM-TRACER // 3-RING DECRYPTION',
+        `
+        <div class="space-y-2.5">
+          <!-- LEVEL 1 -->
+          <div class="p-2 bg-[#0b2115] border-2 ${state.ring1Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
+            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
+              <span>LVL 1: SPECTROGRAM CODE</span>
+              <span>${state.ring1Unlocked ? '[SHATTERED]' : '[LOCKED]'}</span>
+            </div>
+            <form id="formLvl1" class="flex gap-1.5">
+              <input id="inpLvl1" type="text" value="${state.ring1Unlocked ? state.secrets.lvl1Code : ''}" placeholder="e.g. DOOM42" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8.5px] text-[#66f29b] uppercase" />
+              <button type="submit" class="btn-pixel btn-gold px-2 py-1 text-[8px] font-bold">BREAK</button>
+            </form>
+          </div>
+
+          <!-- LEVEL 2 -->
+          <div class="p-2 bg-[#0b2115] border-2 ${state.ring2Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
+            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
+              <span>LVL 2: BEACON NAME & UUID</span>
+              <span>${state.ring2Unlocked ? '[SHATTERED]' : '[LOCKED]'}</span>
+            </div>
+            <form id="formLvl2" class="space-y-1.5">
+              <input id="inpLvl2Name" type="text" value="${state.ring2Unlocked ? state.secrets.lvl2Name : ''}" placeholder="DEVICE NAME (LATVERIA-RELIC-01)" class="w-full bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+              <div class="flex gap-1.5">
+                <input id="inpLvl2Uuid" type="text" value="${state.ring2Unlocked ? state.secrets.lvl2Uuid : ''}" placeholder="128-BIT SERVICE UUID" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] lowercase" />
+                <button type="submit" class="btn-pixel btn-gold px-2 py-1 text-[8px] font-bold">ARM</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- LEVEL 3 -->
+          <div class="p-2 bg-[#0b2115] border-2 ${state.ring3Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
+            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
+              <span>LVL 3: LEFTOVER CODE KEY</span>
+              <span>${state.ring3Unlocked ? '[BLE LIVE]' : '[LOCKED]'}</span>
+            </div>
+            <form id="formLvl3" class="flex gap-1.5">
+              <input id="inpLvl3" type="text" value="${state.ring3Unlocked ? state.secrets.lvl3Key : ''}" placeholder="e.g. DOOM-8492" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8.5px] text-[#66f29b] uppercase" />
+              <button type="submit" class="btn-pixel btn-emerald px-2 py-1 text-[8px] font-bold">UNLOCK</button>
+            </form>
+          </div>
+
+          <div id="unlockFeedbackMsg" class="text-center text-[#ffd059] text-[8px]"></div>
+        </div>
+        `
+      );
+
+      const fb = document.getElementById('unlockFeedbackMsg');
+
+      document.getElementById('formLvl1').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = document.getElementById('inpLvl1').value.trim().toUpperCase();
+        if (val === state.secrets.lvl1Code.toUpperCase()) {
+          state.ring1Unlocked = true;
+          sfx.ringShatter();
+          refreshTrackerState();
+          openUnlockTerminal(2);
+        } else {
+          fb.textContent = 'INVALID SPECTROGRAM CODE!';
+          sfx.decoyReject();
+        }
+      });
+
+      document.getElementById('formLvl2').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!state.ring1Unlocked) {
+          fb.textContent = 'SHATTER RING 1 FIRST!';
+          sfx.decoyReject();
+          return;
+        }
+        const n = document.getElementById('inpLvl2Name').value.trim().toUpperCase();
+        const u = document.getElementById('inpLvl2Uuid').value.trim().toLowerCase();
+        if (n === state.secrets.lvl2Name.toUpperCase() && u === state.secrets.lvl2Uuid.toLowerCase()) {
+          state.ring2Unlocked = true;
+          sfx.ringShatter();
+          refreshTrackerState();
+          openUnlockTerminal(3);
+        } else {
+          fb.textContent = 'BEACON NAME OR 128-BIT UUID MISMATCH!';
+          sfx.decoyReject();
+        }
+      });
+
+      document.getElementById('formLvl3').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!state.ring2Unlocked) {
+          fb.textContent = 'SHATTER RING 2 FIRST!';
+          sfx.decoyReject();
+          return;
+        }
+        const k = document.getElementById('inpLvl3').value.trim().toUpperCase();
+        if (k === state.secrets.lvl3Key.toUpperCase()) {
+          state.ring3Unlocked = true;
+          state.simWalkActive = true;
+          document.getElementById('btnBleSim').className = 'btn-pixel btn-emerald h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
+          sfx.ringShatter();
+          refreshTrackerState();
+          modal.classList.add('hidden');
+          showMapToast('RING 3 SHATTERED! BLE TRIANGULATION LIVE!');
+        } else {
+          fb.textContent = 'INVALID LEFTOVER VALIDATOR KEY!';
+          sfx.decoyReject();
+        }
+      });
+    }
+
+    // TARGET PROFILE & BLE SCANNER TERMINAL
+    function openTargetTerminal() {
+      const decLogs = state.decoyRejectLog.length
+        ? state.decoyRejectLog.map((l) => `<div class="text-[#f26357] text-[7.5px]">• ${l}</div>`).join('')
+        : '<div class="text-[#6e857a] text-[7.5px]">NO DECOY INTERFERENCE LOGGED</div>';
+
+      openTerminal(
+        'TARGET DEVICE PROFILE // BLE',
+        `
+        <div class="space-y-2.5">
+          <div class="p-2.5 bg-[#0b2115] border-2 border-[#2cc96b] space-y-1.5">
+            <div class="text-[#ffd059] text-[8px]">DEVICE NAME:</div>
+            <div class="text-[#66f29b]">${state.ring2Unlocked ? state.secrets.lvl2Name : 'UNCONFIGURED [LOCKED]'}</div>
+            <div class="text-[#ffd059] text-[8px] pt-1">128-BIT SERVICE UUID:</div>
+            <div class="text-[#66f29b] break-all text-[8px]">${state.ring2Unlocked ? state.secrets.lvl2Uuid : '00000000-0000-0000-0000-000000000000'}</div>
+            <div class="text-[#ffd059] text-[8px] pt-1">LIVE TELEMETRY:</div>
+            <div class="text-[#e8f5ee]">${state.ring3Unlocked ? `RSSI: ${state.rssiDbm} dBm | DIST: ${state.distanceMeters}m | BRG: ${state.bearingDeg}°` : 'BLE RADAR LOCKED (SOLVE LVL 3)'}</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="reqGpsBtn" type="button" class="btn-pixel btn-gold py-1.5 text-[7.5px] font-bold">USE REAL GPS</button>
+            <button id="reqWebBleBtn" type="button" class="btn-pixel btn-emerald py-1.5 text-[7.5px] font-bold">SCAN WEB BLE</button>
+          </div>
+
+          <div class="p-2 bg-[#0b2115] border-2 border-[#080b09]">
+            <div class="text-[#ffd059] text-[8px] mb-1">DECOY UUID FILTER LOG:</div>
+            ${decLogs}
+          </div>
+        </div>
+        `
+      );
+
+      document.getElementById('reqGpsBtn').addEventListener('click', () => {
+        if ('geolocation' in navigator) {
+          navigator.geolocation.watchPosition(
+            (pos) => {
+              state.teamPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              map.setView([state.teamPos.lat, state.teamPos.lng], 18);
+              refreshTrackerState();
+            },
+            () => showMapToast('GPS UNAVAILABLE — USE BLE SIM WALK')
+          );
+          showMapToast('GPS TRACKING REQUESTED');
+        }
+      });
+
+      document.getElementById('reqWebBleBtn').addEventListener('click', async () => {
+        if (navigator.bluetooth) {
+          try {
+            await navigator.bluetooth.requestDevice({ acceptAllDevices: true });
+            showMapToast('WEB BLUETOOTH SCANNER LINKED');
+          } catch (e) {
+            showMapToast('BLE SCAN CANCELLED OR UNSUPPORTED');
+          }
+        } else {
+          showMapToast('USE BLE SIM WALK ON DESKTOP BROWSER');
+        }
+      });
+    }
+
+    // CENTRAL SERVER PODIUM VERIFICATION (1st, 2nd, 3rd Place)
+    function openPodiumTerminal() {
+      const podiumCards = state.podium
+        .map(
+          (p) => `
+          <div class="p-2 bg-[#0b2115] border-2 ${p.team ? 'border-[#ffd059]' : 'border-[#46574f]'} flex justify-between items-center">
+            <div>
+              <div class="text-[#ffd059] text-[8px]">#${p.place} ${p.title}</div>
+              <div class="text-[#66f29b] text-[8.5px] mt-0.5">${p.team ? `${p.team} (${p.time})` : '--- OPEN SLOT ---'}</div>
+            </div>
+            <span class="px-1.5 py-0.5 text-[7.5px] ${p.team ? 'bg-[#2cc96b] text-[#080b09]' : 'bg-[#28332e] text-[#6e857a]'}">
+              ${p.team ? 'LOCKED' : 'WAIT'}
+            </span>
+          </div>
+        `
+        )
+        .join('');
+
+      openTerminal(
+        'CENTRAL SERVER // USB VERIFICATION',
+        `
+        <div class="space-y-2.5">
+          <div class="space-y-1.5">${podiumCards}</div>
+
+          <form id="podiumVerifyForm" class="p-2 bg-[#0b2115] border-2 border-[#2cc96b] space-y-1.5">
+            <div class="text-[#ffd059] text-[8px]">AUTHENTICATE RECOVERED RELIC USB:</div>
+            <input id="podTeamName" type="text" placeholder="TEAM NAME" required class="w-full bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+            <input id="podUsbSecret" type="text" placeholder="USB HID SECRET (USB-HID-LATVERIA-99)" required class="w-full bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+            <input id="podLvl3Key" type="text" placeholder="LVL 3 HIDDEN KEY (DOOM-8492)" required class="w-full bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+            <button type="submit" class="btn-pixel btn-gold w-full py-1.5 text-[8px] font-bold">CLAIM PODIUM RANK</button>
+            <div id="podMsg" class="text-center text-[#f26357] text-[7.5px]"></div>
+          </form>
+        </div>
+        `
+      );
+
+      document.getElementById('podiumVerifyForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const tName = document.getElementById('podTeamName').value.trim().toUpperCase();
+        const uSec = document.getElementById('podUsbSecret').value.trim().toUpperCase();
+        const kVal = document.getElementById('podLvl3Key').value.trim().toUpperCase();
+        const podMsg = document.getElementById('podMsg');
+
+        if (uSec !== state.secrets.usbHardwareSecret.toUpperCase() || kVal !== state.secrets.lvl3Key.toUpperCase()) {
+          podMsg.textContent = 'INVALID USB HID TOKEN OR LVL 3 KEY!';
+          sfx.decoyReject();
+          return;
+        }
+
+        const openSlot = state.podium.find((s) => !s.team);
+        if (!openSlot) {
+          podMsg.textContent = 'ALL 3 PODIUM SLOTS ALREADY CLAIMED!';
+          return;
+        }
+
+        const elapsedSec = 45 * 60 - state.r4SecondsLeft;
+        const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+        const secs = String(elapsedSec % 60).padStart(2, '0');
+        openSlot.team = tName;
+        openSlot.time = `${mins}:${secs}`;
+        sfx.ringShatter();
+
+        // If 3rd podium slot is locked, trigger Doctor Doom's Room-Wide Hijack Finale!
+        if (openSlot.place === 3) {
+          modal.classList.add('hidden');
+          triggerBattleworldFinale();
+        } else {
+          openPodiumTerminal();
+        }
+      });
+    }
+
+    // ROUND 3 LIFEBOAT CUTOFF HUD vs ROUND 4 ENDGAME TOGGLE
+    function openRound3CutoffModal() {
+      const rows = state.lifeboatTeams
+        .map((t) => {
+          const isCutoff = t.rank === 5;
+          const isStranded = t.rank >= 6;
+          return `
+            <div class="p-1.5 bg-[#0b2115] border-2 ${isStranded ? 'border-[#d94136] text-[#f26357]' : 'border-[#2cc96b] text-[#66f29b]'} flex justify-between text-[8px]">
+              <span>#${t.rank} ${t.team}</span>
+              <span>${t.score} PTS ${isStranded ? '[STRANDED]' : '[TOP 5]'}</span>
+            </div>
+            ${isCutoff ? '<div class="text-center text-[7.5px] text-[#66f29b] py-0.5 bg-[#196b3b]/40 border-y border-[#2cc96b]">=== LIFEBOAT THRESHOLD CUTOFF ===</div>' : ''}
+          `;
+        })
+        .join('');
+
+      openTerminal(
+        'ROUND 3 // LIFEBOAT CUTOFF',
+        `
+        <div class="space-y-1.5">
+          <div class="text-[#ffd059] text-[8px] mb-1">TOP 5 ADVANCE TO DOOM-TRACER:</div>
+          ${rows}
+          <div class="grid grid-cols-2 gap-1.5 pt-2">
+            <button id="simSeatContestedBtn" type="button" class="btn-pixel btn-gold py-1.5 text-[7.5px] font-bold">SEAT CONTESTED PULSE</button>
+            <button id="simStrandedBtn" type="button" class="btn-pixel btn-crimson py-1.5 text-[7.5px] font-bold">TRIGGER R3 LOCKOUT</button>
+          </div>
+        </div>
+        `
+      );
+
+      document.getElementById('simSeatContestedBtn').addEventListener('click', () => {
+        modal.classList.add('hidden');
+        document.getElementById('bannerLine1').textContent = 'SEAT CONTESTED!';
+        document.getElementById('bannerLine2').textContent = 'RANK 5 THRESHOLD SHIFT';
+        document.getElementById('statusBannerBox').style.backgroundColor = '#ffd059';
+        sfx.staticBurst();
+      });
+
+      document.getElementById('simStrandedBtn').addEventListener('click', () => {
+        modal.classList.add('hidden');
+        triggerTimelineStranded();
+      });
+    }
+
+    // ORGANIZER / GAME MASTER CONFIG TERMINAL ('GM CFG')
+    function openGmConfigModal() {
+      openTerminal(
+        'GM CFG // ORGANIZER CONTROL',
+        `
+        <div class="space-y-2">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="gmUnlockAllBtn" type="button" class="btn-pixel btn-emerald py-1.5 text-[7.5px] font-bold">UNLOCK ALL 3 RINGS</button>
+            <button id="gmResetAllBtn" type="button" class="btn-pixel btn-crimson py-1.5 text-[7.5px] font-bold">RESET TO JAMMED</button>
+            <button id="gmRelocateUsbBtn" type="button" class="btn-pixel btn-gold py-1.5 text-[7.5px] font-bold">CLICK MAP: MOVE USB</button>
+            <button id="gmSnapNearUsbBtn" type="button" class="btn-pixel btn-gold py-1.5 text-[7.5px] font-bold">TEST <12M LOCK-ON</button>
+          </div>
+
+          <div class="pt-1 border-t border-[#288d52] space-y-1.5">
+            <div class="text-[#ffd059] text-[8px]">TRIGGER EVENT CUTSCENES:</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="gmCutsceneStranded" type="button" class="btn-pixel btn-crimson py-1.5 text-[7.5px] font-bold">TIMELINE STRANDED</button>
+              <button id="gmCutsceneFinale" type="button" class="btn-pixel btn-emerald py-1.5 text-[7.5px] font-bold">DOOM VICTORY HIJACK</button>
+            </div>
+          </div>
+
+          <form id="gmSecretsForm" class="pt-1 border-t border-[#288d52] space-y-1">
+            <div class="text-[#ffd059] text-[8px]">EDIT CHALLENGE CODES:</div>
+            <input id="gmL1" type="text" value="${state.secrets.lvl1Code}" class="w-full bg-[#040c08] border border-[#2cc96b] px-1.5 py-1 text-[8px] text-[#66f29b]" />
+            <input id="gmL2N" type="text" value="${state.secrets.lvl2Name}" class="w-full bg-[#040c08] border border-[#2cc96b] px-1.5 py-1 text-[8px] text-[#66f29b]" />
+            <input id="gmL3" type="text" value="${state.secrets.lvl3Key}" class="w-full bg-[#040c08] border border-[#2cc96b] px-1.5 py-1 text-[8px] text-[#66f29b]" />
+            <button type="submit" class="btn-pixel btn-gold w-full py-1 text-[7.5px] font-bold">SAVE CODES</button>
+          </form>
+        </div>
+        `
+      );
+
+      document.getElementById('gmUnlockAllBtn').addEventListener('click', () => {
+        state.ring1Unlocked = true;
+        state.ring2Unlocked = true;
+        state.ring3Unlocked = true;
+        state.simWalkActive = true;
+        sfx.ringShatter();
+        refreshTrackerState();
+        modal.classList.add('hidden');
+      });
+
+      document.getElementById('gmResetAllBtn').addEventListener('click', () => {
+        state.ring1Unlocked = false;
+        state.ring2Unlocked = false;
+        state.ring3Unlocked = false;
+        state.teamPos = { lat: 13.2615, lng: 80.0268 };
+        refreshTrackerState();
+        modal.classList.add('hidden');
+      });
+
+      document.getElementById('gmRelocateUsbBtn').addEventListener('click', () => {
+        state.relocateUsbMode = true;
+        modal.classList.add('hidden');
+        showMapToast('TAP AMRITA MAP TO PLACE HIDDEN USB');
+      });
+
+      document.getElementById('gmSnapNearUsbBtn').addEventListener('click', () => {
+        state.ring1Unlocked = true;
+        state.ring2Unlocked = true;
+        state.ring3Unlocked = true;
+        state.teamPos = { lat: state.targetUsb.lat - 0.00005, lng: state.targetUsb.lng - 0.00004 };
+        map.setView([state.teamPos.lat, state.teamPos.lng], 18);
+        sfx.ringShatter();
+        refreshTrackerState();
+        modal.classList.add('hidden');
+      });
+
+      document.getElementById('gmCutsceneStranded').addEventListener('click', () => {
+        modal.classList.add('hidden');
+        triggerTimelineStranded();
+      });
+
+      document.getElementById('gmCutsceneFinale').addEventListener('click', () => {
+        modal.classList.add('hidden');
+        triggerBattleworldFinale();
+      });
+
+      document.getElementById('gmSecretsForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.secrets.lvl1Code = document.getElementById('gmL1').value.trim().toUpperCase();
+        state.secrets.lvl2Name = document.getElementById('gmL2N').value.trim().toUpperCase();
+        state.secrets.lvl3Key = document.getElementById('gmL3').value.trim().toUpperCase();
+        showMapToast('EVENT CHALLENGE KEYS UPDATED');
+        modal.classList.add('hidden');
+      });
+    }
+
+    // =========================================================================
+    // 8. FULL-SCREEN AFTER-EFFECT CUTSCENES & ZEMO/DOOM 7-MIN STATIC TAUNT
+    // =========================================================================
+    function triggerTimelineStranded() {
+      sfx.staticBurst();
+      document.getElementById('timelineStrandedOverlay').classList.remove('hidden');
+    }
+
+    function triggerBattleworldFinale() {
+      const chassis = document.getElementById('consoleChassis');
+      chassis.classList.add('glitch-active');
+      sfx.staticBurst();
+
+      setTimeout(() => {
+        chassis.classList.remove('glitch-active');
+        const listEl = document.getElementById('finalePodiumList');
+        listEl.innerHTML = state.podium
+          .map(
+            (p) => `
+            <div class="flex justify-between items-center border-b border-[#196b3b] pb-1.5 text-[8.5px] sm:text-[9.5px]">
+              <div>
+                <span class="text-[#ffd059]">#${p.place} ${p.title}:</span>
+                <span class="text-[#66f29b] ml-1">${p.team || 'LATVERIA_CHAMPION'}</span>
+              </div>
+              <span class="text-[#e8f5ee]">${p.time || '38:14'}</span>
+            </div>
+          `
+          )
+          .join('');
+        document.getElementById('battleworldFinaleOverlay').classList.remove('hidden');
+      }, 650);
+    }
+
+    // Zemo / Doom 7-Minute Stall Static Glitch + Synthesized Voice Clue
+    function triggerZemoDoomStallGlitch() {
+      const chassis = document.getElementById('consoleChassis');
+      const staticEl = document.getElementById('jammedStaticOverlay');
+      chassis.classList.add('glitch-active');
+      staticEl.classList.remove('hidden');
+      sfx.staticBurst();
+
+      document.getElementById('bannerLine1').textContent = 'INTERCEPTED STATIC';
+      document.getElementById('bannerLine2').textContent = 'ZEMO // DOOM TAUNT';
+
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(
+            'Pathetic mortals. Inspect the spectrogram frequencies, and check the courtyard near the central academic block.'
+          );
+          utter.pitch = 0.65;
+          utter.rate = 0.88;
+          window.speechSynthesis.speak(utter);
+        } catch (e) {}
+      }
+
+      setTimeout(() => {
+        chassis.classList.remove('glitch-active');
+        if (state.ring1Unlocked) staticEl.classList.add('hidden');
+        refreshTrackerState();
+      }, 2400);
+    }
+
+    // =========================================================================
+    // 9. WIRE ALL CONSOLE BUTTONS & EVENT TIMERS
+    // =========================================================================
+    document.getElementById('sfxToggleBtn').addEventListener('click', () => {
+      sfx.enabled = !sfx.enabled;
+      document.getElementById('sfxToggleBtn').textContent = sfx.enabled ? 'SFX:ON' : 'SFX:OFF';
+      if (sfx.enabled) sfx.click();
+    });
+
+    document.getElementById('doomCrestScanBtn').addEventListener('click', () => {
+      sfx.sonarPing(state.precisionLock);
+      refreshTrackerState();
+      showMapToast(
+        state.ring3Unlocked
+          ? `BLE PING: ${state.distanceMeters}M @ ${state.bearingDeg}° (${state.rssiDbm} dBm)`
+          : 'RADAR PULSE SENT — UNLOCK RINGS L.1–L.3'
+      );
+    });
+
+    document.getElementById('reactorCounterBtn').addEventListener('click', () => openUnlockTerminal(1));
+    document.getElementById('btnL1').addEventListener('click', () => openUnlockTerminal(1));
+    document.getElementById('btnL2').addEventListener('click', () => openUnlockTerminal(2));
+    document.getElementById('btnL3').addEventListener('click', () => openUnlockTerminal(3));
+    document.getElementById('btnUnlock').addEventListener('click', () => openUnlockTerminal(1));
+    document.getElementById('btnTarget').addEventListener('click', openTargetTerminal);
+    document.getElementById('btnPodium').addEventListener('click', openPodiumTerminal);
+
+    // Left Protruding OST Tabs
+    document.querySelectorAll('.ost-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const key = tab.dataset.ost;
+        state.ost[key] = !state.ost[key];
+        tab.classList.toggle('tab-off', !state.ost[key]);
+        sfx.click();
+        refreshTrackerState();
+      });
+    });
+
+    // SAT MAP toggle
+    document.getElementById('btnSatMap').addEventListener('click', () => {
+      state.mapStyleMode = (state.mapStyleMode + 1) % 3;
+      const mapEl = document.getElementById('amritaMap');
+      mapEl.classList.remove('tactical-tiles', 'grid-only-tiles');
+      if (state.mapStyleMode === 0) mapEl.classList.add('tactical-tiles');
+      else if (state.mapStyleMode === 2) mapEl.classList.add('grid-only-tiles');
+      sfx.click();
+    });
+
+    // BLE SIM Walk-on-Click toggle
+    document.getElementById('btnBleSim').addEventListener('click', (e) => {
+      state.simWalkActive = !state.simWalkActive;
+      e.currentTarget.className = `btn-pixel ${state.simWalkActive ? 'btn-emerald' : 'btn-steel'} h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight`;
+      showMapToast(state.simWalkActive ? 'BLE SIM ON: CLICK MAP OR USE ARROWS TO WALK' : 'BLE SIM OFF');
+      sfx.click();
+    });
+
+    // CENTER on Amrita Chennai / Team
+    document.getElementById('btnCenter').addEventListener('click', () => {
+      map.setView([state.teamPos.lat, state.teamPos.lng], 17);
+      sfx.click();
+    });
+
+    // R3/R4 Round HUD Switcher
+    document.getElementById('btnR3R4').addEventListener('click', () => {
+      openRound3CutoffModal();
+    });
+
+    // GLITCH Zemo/Doom Taunt Trigger
+    document.getElementById('btnGlitch').addEventListener('click', triggerZemoDoomStallGlitch);
+
+    // GM CFG Organizer Panel
+    document.getElementById('btnGmCfg').addEventListener('click', openGmConfigModal);
+
+    // Cutscene Dismiss Buttons
+    document.getElementById('dismissStrandedBtn').addEventListener('click', () => {
+      document.getElementById('timelineStrandedOverlay').classList.add('hidden');
+    });
+    document.getElementById('dismissFinaleBtn').addEventListener('click', () => {
+      document.getElementById('battleworldFinaleOverlay').classList.add('hidden');
+    });
+
+    // 45-Minute Round 4 Countdown Clock
+    setInterval(() => {
+      if (state.r4SecondsLeft > 0) {
+        state.r4SecondsLeft--;
+        const m = String(Math.floor(state.r4SecondsLeft / 60)).padStart(2, '0');
+        const s = String(state.r4SecondsLeft % 60).padStart(2, '0');
+        document.getElementById('eventTimerDisplay').textContent = `${m}:${s}`;
+      }
+    }, 1000);
+
+    // Boot Sequence
+    window.onload = function () {
+      resizeRadar();
+      refreshTrackerState();
+      renderDoomWebRadar();
+      setTimeout(() => map.invalidateSize(), 200);
+    };
+  </script>
+</body>
+</html>
