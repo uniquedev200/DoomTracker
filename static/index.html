@@ -943,6 +943,7 @@
       bleSignalSource: 'NONE', // 'LIVE_BLE' | 'SIM' | 'NONE'
       rssiHistory: [],
       smoothedRssi: null,
+      approxBleMeters: null,
       lastBlePacketAt: 0,
       simRssiActive: false,
       simRssiValue: -80,
@@ -1042,23 +1043,38 @@
     }
 
     // =========================================================================
-    // 4. HOT & COLD BLE SIGNAL ENGINE (MEDIAN-OF-3 + FAST EMA SMOOTHING)
+    // 4. HOT & COLD BLE SIGNAL ENGINE (5-SAMPLE MEDIAN + 1D KALMAN FILTER)
     // =========================================================================
-    function pushRssiReading(rawRssi, sourceLabel) {
-      const clamped = Math.max(-100, Math.min(-25, Math.round(rawRssi)));
-      state.rssiHistory.push(clamped);
-      if (state.rssiHistory.length > 3) state.rssiHistory.shift();
-
-      // Median of last 3 packets rejects single-packet multipath spikes with minimal lag
-      const sorted = [...state.rssiHistory].sort((a, b) => a - b);
-      const median = sorted[Math.floor(sorted.length / 2)];
-
-      // Fast adaptive EMA (alpha = 0.55) for crisp real-time Hot/Cold response
-      if (state.smoothedRssi === null) {
-        state.smoothedRssi = median;
-      } else {
-        state.smoothedRssi = Math.round(0.55 * median + 0.45 * state.smoothedRssi);
+    class RssiFilter {
+      constructor() {
+        this.window = [];
+        this.x = -75; // Initial RSSI estimate
+        this.p = 10;
+        this.q = 0.05; // Process noise (lower = calmer needle)
+        this.r = 6.0;  // Measurement noise
       }
+
+      update(rawRssi) {
+        const clamped = Math.max(-100, Math.min(-25, rawRssi));
+        this.window.push(clamped);
+        if (this.window.length > 5) this.window.shift();
+        const sorted = [...this.window].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+
+        const pPred = this.p + this.q;
+        const k = pPred / (pPred + this.r);
+        this.x = this.x + k * (median - this.x);
+        this.p = (1 - k) * pPred;
+        return this.x;
+      }
+    }
+
+    const rssiFilter = new RssiFilter();
+
+    function pushRssiReading(rawRssi, sourceLabel) {
+      const cleanRssi = rssiFilter.update(rawRssi);
+      state.smoothedRssi = Math.round(cleanRssi);
+      state.approxBleMeters = Number(Math.pow(10, (-59 - cleanRssi) / (10 * 2.2)).toFixed(1));
       state.bleSignalSource = sourceLabel;
       state.lastBlePacketAt = Date.now();
     }
@@ -1258,7 +1274,12 @@
       const activeTier = hcLevels[state.hotCold.key] || 0;
       document.getElementById('hcMeterLabel').textContent = state.hotCold.key === 'IDLE' ? 'HOT/COLD: IDLE' : state.hotCold.key;
       document.getElementById('hcMeterLabel').style.color = activeTier ? hcColors[activeTier - 1] : '#ffd059';
-      document.getElementById('hcMeterRssi').textContent = activeRssi !== null ? `${activeRssi} dBm` : '--- dBm';
+      document.getElementById('hcMeterRssi').textContent =
+        activeRssi !== null
+          ? state.bleSignalSource === 'LIVE_BLE' && state.approxBleMeters !== null
+            ? `~${state.approxBleMeters}M | ${activeRssi} dBm`
+            : `${activeRssi} dBm`
+          : '--- dBm';
       for (let i = 1; i <= 5; i++) {
         const seg = document.getElementById(`hcSeg${i}`);
         seg.style.backgroundColor = i <= activeTier ? hcColors[i - 1] : 'rgba(255,255,255,0.08)';
@@ -1549,6 +1570,54 @@
       );
     }
 
+    async function startPassiveTracking(device) {
+      if (state.bleDevice === device && state.bleConnected && state.bleSignalSource === 'LIVE_BLE') {
+        return true;
+      }
+      state.bleDevice = device;
+      state.bleConnected = true;
+      document.getElementById('btnBleScan').className =
+        'btn-pixel btn-emerald h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
+
+      if (typeof device.watchAdvertisements !== 'function') {
+        return false;
+      }
+
+      if (!device._doomAdvBound) {
+        device._doomAdvBound = true;
+        device.addEventListener('advertisementreceived', (event) => {
+          if (typeof event.rssi === 'number') {
+            pushRssiReading(event.rssi, 'LIVE_BLE');
+            refreshTrackerState();
+          }
+        });
+      }
+
+      // Streams live RSSI without establishing a GATT connection
+      await device.watchAdvertisements();
+      return true;
+    }
+
+    async function autoResumeTracking() {
+      if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') return;
+      try {
+        const devName = state.config.ble_device_name;
+        const permittedDevices = await navigator.bluetooth.getDevices();
+        const tag = permittedDevices.find(
+          (d) => d.name === devName || d.name?.startsWith('LATVERIA-RELIC')
+        );
+        if (tag) {
+          const ok = await startPassiveTracking(tag);
+          if (ok) {
+            showMapToast(`AUTO-RESUMED PASSIVE BLE: ${tag.name}`);
+            refreshTrackerState();
+          }
+        }
+      } catch (err) {
+        console.warn('autoResumeTracking:', err);
+      }
+    }
+
     async function startBleRelicScan() {
       if (!state.ring3Unlocked) {
         showMapToast('UNLOCK LEVEL 3 (5M ZONE) FIRST');
@@ -1565,55 +1634,28 @@
         const devName = state.config.ble_device_name;
         const svcUuid = state.config.ble_service_uuid.toLowerCase();
 
-        showMapToast(`SCANNING FOR ${devName}...`);
+        showMapToast(`PAIRING PASSIVE BEACON ${devName}...`);
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ name: devName }, { services: [svcUuid] }],
           optionalServices: [svcUuid],
         });
 
-        state.bleDevice = device;
-        state.bleConnected = true;
-        document.getElementById('btnBleScan').className =
-          'btn-pixel btn-emerald h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
-
         let advOk = false;
-        if (typeof device.watchAdvertisements === 'function') {
-          try {
-            device.addEventListener('advertisementreceived', (event) => {
-              if (typeof event.rssi === 'number') {
-                pushRssiReading(event.rssi, 'LIVE_BLE');
-                refreshTrackerState();
-              }
-            });
-            await device.watchAdvertisements();
-            advOk = true;
-            showMapToast(`TRACKING LIVE RSSI: ${device.name || devName}`);
-            sfx.ringShatter();
-          } catch (advErr) {
-            console.warn('watchAdvertisements blocked:', advErr);
-          }
+        try {
+          advOk = await startPassiveTracking(device);
+        } catch (advErr) {
+          console.warn('watchAdvertisements blocked:', advErr);
         }
 
-        if (!advOk) {
-          // Fallback: connect GATT to verify physical proximity & open Hot/Cold Sim Drawer
-          try {
-            if (device.gatt && !device.gatt.connected) {
-              await device.gatt.connect();
-            }
-          } catch (gattErr) {
-            console.warn('GATT connect fallback:', gattErr);
-          }
-
-          state.simRssiActive = true;
-          state.simRssiValue = -60;
-          document.getElementById('simRssiActiveChk').checked = true;
-          document.getElementById('simRssiSlider').value = -60;
-          document.getElementById('simRssiValueLabel').textContent = '-60 dBm';
+        if (advOk) {
+          showMapToast(`PASSIVE BLE LIVE: ${device.name || devName}`);
+          sfx.ringShatter();
+        } else {
           document.getElementById('debugDrawer').classList.remove('hidden');
           document.getElementById('btnSimDbg').className =
             'btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
-          sfx.ringShatter();
-          showMapToast('RELIC CONNECTED! BROWSER BLOCKED RAW RSSI — USE SLIDER OR ENABLE chrome://flags');
+          showMapToast('ENABLE chrome://flags/#enable-experimental-web-platform-features FOR LIVE RSSI');
+          sfx.reject();
         }
         refreshTrackerState();
       } catch (err) {
@@ -2026,97 +2068,64 @@
     });
 
     let compassStarted = false;
-    let hasAbsoluteCompass = false;
-
-    function computeTiltCompensatedHeading(alpha, beta, gamma) {
-      const degtorad = Math.PI / 180;
-      const _x = (beta || 0) * degtorad;
-      const _y = (gamma || 0) * degtorad;
-      const _z = (alpha || 0) * degtorad;
-
-      const cX = Math.cos(_x), sX = Math.sin(_x);
-      const cY = Math.cos(_y), sY = Math.sin(_y);
-      const cZ = Math.cos(_z), sZ = Math.sin(_z);
-
-      let east, north;
-      if (Math.abs(cX) >= 0.25) {
-        // Normal holding (flat 0° to tilted 75°): project phone's top edge (+Y) onto ground plane
-        east = -sZ * cX;
-        north = cZ * cX;
-      } else {
-        // Held nearly vertical (>75°): project back-of-phone (-Z) onto ground plane
-        east = -cZ * sY - sZ * sX * cY;
-        north = -sZ * sY + cZ * sX * cY;
-      }
-
-      const heading = Math.atan2(east, north) * (180 / Math.PI);
-      const screenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
-      return ((heading + screenAngle) % 360 + 360) % 360;
-    }
+    let smoothSin = 0;
+    let smoothCos = 1;
+    let phoneHeading = 0; // 0 = North, 90 = East, 180 = South, 270 = West
 
     function updateUserHeading(deg, snapImmediate = false) {
       state.rawHeadingDeg = ((deg % 360) + 360) % 360;
-      const norm = ((state.rawHeadingDeg + state.compassOffsetDeg) % 360 + 360) % 360;
+      const adjusted = ((state.rawHeadingDeg + state.compassOffsetDeg) % 360 + 360) % 360;
 
       if (snapImmediate) {
-        state.headingDeg = norm;
+        const rad = (adjusted * Math.PI) / 180;
+        smoothSin = Math.sin(rad);
+        smoothCos = Math.cos(rad);
+        phoneHeading = adjusted;
       } else {
-        const currentMod = ((state.headingDeg % 360) + 360) % 360;
-        let diff = norm - currentMod;
-        if (diff > 180) diff -= 360;
-        if (diff < -180) diff += 360;
-
-        // 2.5-degree deadband stops magnetometer jitter when standing still
-        if (Math.abs(diff) < 2.5) return;
-
-        // Smooth low-pass filter on continuous unwrapped degrees (no 359° -> 0° spin)
-        state.headingDeg = state.headingDeg + diff * 0.25;
+        // Low-pass filter using sin/cos so the arrow never whips 360° across North
+        const rad = (adjusted * Math.PI) / 180;
+        const alpha = 0.2;
+        smoothSin = smoothSin * (1 - alpha) + Math.sin(rad) * alpha;
+        smoothCos = smoothCos * (1 - alpha) + Math.cos(rad) * alpha;
+        phoneHeading = ((Math.atan2(smoothSin, smoothCos) * 180) / Math.PI + 360) % 360;
       }
 
+      state.headingDeg = phoneHeading;
       const arrowEl = document.getElementById('userHeadingArrow');
       if (arrowEl) {
-        arrowEl.style.transform = `rotate(${state.headingDeg.toFixed(1)}deg)`;
+        arrowEl.style.transform = `rotate(${phoneHeading.toFixed(1)}deg)`;
       }
     }
 
-    function handleAbsoluteOrientation(e) {
-      if (e.alpha === null || e.alpha === undefined) return;
-      hasAbsoluteCompass = true;
+    function handleOrientation(event) {
+      let rawHeading = null;
+      if (typeof event.webkitCompassHeading === 'number') {
+        rawHeading = event.webkitCompassHeading; // iOS Safari
+      } else if (event.absolute === true && event.alpha !== null) {
+        rawHeading = (360 - event.alpha) % 360; // Chrome Android
+      }
+      if (rawHeading === null || Number.isNaN(rawHeading)) return;
+
       const firstFix = !state.hasCompass;
       state.hasCompass = true;
-      const hdg = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
-      updateUserHeading(hdg, firstFix);
-    }
-
-    function handleRelativeOrientation(e) {
-      // Never let relative gyro fight absolute compass on Android
-      if (hasAbsoluteCompass) return;
-      let heading = null;
-      if (typeof e.webkitCompassHeading === 'number') {
-        heading = e.webkitCompassHeading;
-      } else if (e.absolute === true && e.alpha !== null && e.alpha !== undefined) {
-        heading = computeTiltCompensatedHeading(e.alpha, e.beta, e.gamma);
-      }
-      if (heading !== null && !Number.isNaN(heading)) {
-        const firstFix = !state.hasCompass;
-        state.hasCompass = true;
-        updateUserHeading(heading, firstFix);
-      }
+      updateUserHeading(rawHeading, firstFix);
     }
 
     async function startCompassWatch() {
       if (compassStarted) return;
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         try {
-          const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm !== 'granted') return;
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res !== 'granted') return;
+          compassStarted = true;
+          window.addEventListener('deviceorientation', handleOrientation, true);
         } catch (err) {
           return;
         }
+      } else {
+        compassStarted = true;
+        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
       }
-      compassStarted = true;
-      window.addEventListener('deviceorientationabsolute', handleAbsoluteOrientation, true);
-      window.addEventListener('deviceorientation', handleRelativeOrientation, true);
     }
 
     document.getElementById('btnCenter').addEventListener('click', () => {
@@ -2216,6 +2225,7 @@
       renderDoomWebRadar();
       startLiveGpsWatch();
       startCompassWatch();
+      autoResumeTracking();
       setTimeout(() => map.invalidateSize(), 200);
     }
 

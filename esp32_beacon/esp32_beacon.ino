@@ -1,9 +1,10 @@
 /*
  * DOOM-TRACER // BATTLEWORLD RELIC HUNT
- * ESP32 BLE Relic Beacon Firmware (ESP32 Arduino Core 4.0.0+ BLE API)
+ * ESP32 Connectionless BLE Beacon (ESP32 Arduino Core 4.0.0+ BLE API)
  *
- * Advertises a single team-specific BLE identity at ~100ms intervals
- * for smooth close-range RSSI Hot/Cold tracking.
+ * Broadcasts at +9 dBm every 50 ms (~20 Hz) with scan response disabled
+ * so multiple phones can stream live RSSI via watchAdvertisements()
+ * without GATT connection locks or timeouts.
  */
 
 #include <Arduino.h>
@@ -14,8 +15,8 @@
 #define BLE_DEVICE_NAME  "LATVERIA-RELIC-01"
 #define BLE_SERVICE_UUID "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 
-// Advertising interval in milliseconds (20ms = 50Hz, BLE spec minimum for fastest Hot/Cold RSSI)
-#define ADV_INTERVAL_MS 20
+// 50 ms advertising interval (~20 packets/sec for smooth Kalman RSSI filtering)
+#define ADV_INTERVAL_MS 50
 
 static const BLEUUID RELIC_SVC_UUID(BLE_SERVICE_UUID);
 unsigned long lastStatusPrint = 0;
@@ -40,7 +41,7 @@ void setup() {
 
   Serial.println();
   Serial.println("==========================================");
-  Serial.println(" DOOM-TRACER // BATTLEWORLD RELIC BEACON  ");
+  Serial.println(" DOOM-TRACER // CONNECTIONLESS BLE BEACON ");
   Serial.println("==========================================");
 
   BTStatus initStatus = BLE.begin(BLE_DEVICE_NAME);
@@ -51,17 +52,13 @@ void setup() {
     }
   }
 
-  // Set +3 dBm TX power for a sharper close-range RSSI gradient (avoids indoor saturation)
-  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P3);
-
-  BLEServer server = BLE.createServer();
-  BLEService svc = server.createService(RELIC_SVC_UUID);
-  server.start();
+  // Maximum +9 dBm TX power for 40-80m outdoor multi-phone beacon range
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
 
   BLEAdvertising adv = BLE.getAdvertising();
   adv.addServiceUUID(RELIC_SVC_UUID);
   adv.setName(BLE_DEVICE_NAME);
-  adv.setScanResponse(true);
+  adv.setScanResponse(false);
   adv.setInterval(ADV_INTERVAL_MS, ADV_INTERVAL_MS);
 
   BTStatus advStatus = adv.start();
@@ -73,7 +70,7 @@ void setup() {
   }
 
   esp_power_level_t txPower = esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV);
-  Serial.println("[BLE] Status      : ADVERTISING LIVE");
+  Serial.println("[BLE] Status      : ADVERTISING LIVE (CONNECTIONLESS)");
   Serial.print("[BLE] Device Name : ");
   Serial.println(BLE.getDeviceName());
   Serial.print("[BLE] Service UUID: ");
@@ -82,7 +79,7 @@ void setup() {
   Serial.println(BLE.getAddress().toString());
   Serial.print("[BLE] TX Power    : ");
   Serial.println(txPowerToString(txPower));
-  Serial.println("[BLE] Interval    : 20 ms (50 Hz)");
+  Serial.println("[BLE] Interval    : 50 ms (20 Hz)");
   Serial.println("==========================================");
 }
 
