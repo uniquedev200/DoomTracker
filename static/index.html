@@ -2068,6 +2068,7 @@
     });
 
     let compassStarted = false;
+    let hasAbsoluteEvent = false;
     let smoothSin = 0;
     let smoothCos = 1;
     let phoneHeading = 0; // 0 = North, 90 = East, 180 = South, 270 = West
@@ -2097,12 +2098,24 @@
       }
     }
 
-    function handleOrientation(event) {
+    function handleAbsoluteOrientation(event) {
+      if (event.alpha === null || event.alpha === undefined) return;
+      hasAbsoluteEvent = true;
+      const rawHeading = (360 - event.alpha) % 360;
+      const firstFix = !state.hasCompass;
+      state.hasCompass = true;
+      updateUserHeading(rawHeading, firstFix);
+    }
+
+    function handleOrientationFallback(event) {
+      // Only use fallback if deviceorientationabsolute hasn't fired on this phone
+      if (hasAbsoluteEvent && typeof event.webkitCompassHeading !== 'number') return;
+
       let rawHeading = null;
       if (typeof event.webkitCompassHeading === 'number') {
         rawHeading = event.webkitCompassHeading; // iOS Safari
-      } else if (event.absolute === true && event.alpha !== null) {
-        rawHeading = (360 - event.alpha) % 360; // Chrome Android
+      } else if (event.alpha !== null && event.alpha !== undefined) {
+        rawHeading = (360 - event.alpha) % 360; // Fallback for Android devices without absolute event
       }
       if (rawHeading === null || Number.isNaN(rawHeading)) return;
 
@@ -2118,15 +2131,19 @@
           const res = await DeviceOrientationEvent.requestPermission();
           if (res !== 'granted') return;
           compassStarted = true;
-          window.addEventListener('deviceorientation', handleOrientation, true);
+          window.addEventListener('deviceorientation', handleOrientationFallback, true);
         } catch (err) {
           return;
         }
       } else {
         compassStarted = true;
-        window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+        window.addEventListener('deviceorientationabsolute', handleAbsoluteOrientation, true);
+        window.addEventListener('deviceorientation', handleOrientationFallback, true);
       }
     }
+
+    // Ensure orientation sensors also activate on first tap if browser blocks pre-gesture events
+    document.addEventListener('pointerdown', () => startCompassWatch(), { once: true });
 
     document.getElementById('btnCenter').addEventListener('click', () => {
       sfx.click();
