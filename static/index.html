@@ -906,10 +906,9 @@
         ble_device_name: 'LATVERIA-RELIC-01',
         ble_service_uuid: '4fafc201-1fb5-459e-8fcc-c5c9c331914b',
         level_codes: {
-          level1: 'DOOM42',
-          level2_device_name: 'LATVERIA-RELIC-01',
-          level2_service_uuid: '4fafc201-1fb5-459e-8fcc-c5c9c331914b',
-          level3: 'DOOM-8492',
+          level1: '1',
+          level2: '2',
+          level3: '3',
         },
       },
 
@@ -1900,21 +1899,21 @@
       async function persistTarget(lat, lng) {
         state.config.target_lat = lat;
         state.config.target_lng = lng;
+        localStorage.setItem('doom_target_coords', JSON.stringify({ lat, lng }));
         try {
-          const res = await fetch('/api/config', {
+          await fetch('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ target_lat: lat, target_lng: lng }),
           });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          refreshTrackerState();
-          map.setView([lat, lng], 18);
-          showMapToast(`TARGET LOCKED: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-          sfx.ringShatter();
-          modal.classList.add('hidden');
         } catch (err) {
-          gmMsg.textContent = `SAVE FAILED: ${err.message}`;
+          console.warn('Server config sync skipped (static/Vercel mode):', err);
         }
+        refreshTrackerState();
+        map.setView([lat, lng], 18);
+        showMapToast(`TARGET LOCKED: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        sfx.ringShatter();
+        modal.classList.add('hidden');
       }
 
       document.getElementById('gmCalibrateHereBtn').addEventListener('click', () => {
@@ -2227,15 +2226,27 @@
     // 11. BOOT SEQUENCE (LOAD /api/config + START GPS)
     // =========================================================================
     async function boot() {
+      let loadedFromServer = false;
       try {
         const res = await fetch('/api/config');
         if (res.ok) {
           state.config = await res.json();
-          map.setView([state.config.target_lat, state.config.target_lng], 18);
+          loadedFromServer = true;
         }
       } catch (e) {
-        console.warn('Using fallback config:', e);
+        console.warn('Using static/Vercel fallback config:', e);
       }
+
+      if (!loadedFromServer) {
+        try {
+          const saved = JSON.parse(localStorage.getItem('doom_target_coords') || 'null');
+          if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
+            state.config.target_lat = saved.lat;
+            state.config.target_lng = saved.lng;
+          }
+        } catch (e) {}
+      }
+      map.setView([state.config.target_lat, state.config.target_lng], 18);
 
       resizeRadar();
       refreshTrackerState();
