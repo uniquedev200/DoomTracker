@@ -468,9 +468,26 @@
         </div>
       </div>
 
+      <!-- PERSPECTIVE-LOCKED TARGET GUIDANCE ARROW (EGOCENTRIC: UP = STRAIGHT AHEAD) -->
+      <div id="perspectiveGuideBar" class="hidden absolute top-[156px] sm:top-[168px] left-1/2 -translate-x-1/2 z-20 pointer-events-none flex items-center gap-2 bg-[#071712]/92 border-2 border-[#66f29b] rounded-md px-2.5 py-1 shadow-[3px_3px_0_#080b09]">
+        <div class="w-7 h-7 rounded-full bg-[#040c08] border border-[#2cc96b] flex items-center justify-center shrink-0">
+          <svg id="perspectiveArrowSvg" viewBox="0 0 24 24" class="w-5 h-5" style="transform: rotate(0deg);">
+            <polygon points="12,2 20,18 12,14 4,18" fill="#ffd059" stroke="#080b09" stroke-width="1.5"/>
+          </svg>
+        </div>
+        <div class="leading-tight">
+          <div id="perspectiveDirText" class="text-[7.5px] sm:text-[8px] text-[#66f29b] font-bold whitespace-nowrap">
+            ↑ STRAIGHT
+          </div>
+          <div id="perspectiveDistText" class="text-[6.5px] text-[#ffd059] whitespace-nowrap">
+            TARGET: ---M
+          </div>
+        </div>
+      </div>
+
       <!-- LEVEL 3 HOT/COLD METER + SCAN & MARK FOUND DOCK -->
-      <div id="fieldActionDock" class="hidden absolute bottom-10 left-1/2 -translate-x-1/2 z-25 flex flex-col items-center gap-1.5 w-[225px] sm:w-[250px] bg-[#07140d]/90 border-2 border-[#080b09] p-1.5 rounded-md shadow-[3px_3px_0_#080b09]">
-        <!-- 5-Stage Hot & Cold Thermometer Bar -->
+      <div id="fieldActionDock" class="hidden absolute bottom-8 left-1/2 -translate-x-1/2 z-25 flex flex-col items-center gap-1 w-[225px] sm:w-[250px] bg-[#07140d]/92 border-2 border-[#080b09] p-1.5 rounded-md shadow-[3px_3px_0_#080b09]">
+        <!-- 5-Stage Hot & Cold Thermometer Bar + Trend Delta + 360 Sweep -->
         <div class="w-full space-y-1">
           <div class="flex justify-between items-center text-[6.5px] text-[#e8f5ee]">
             <span id="hcMeterLabel" class="text-[#ffd059]">HOT/COLD: IDLE</span>
@@ -482,6 +499,12 @@
             <div id="hcSeg3" class="bg-[#ffd059]/20" title="WARM"></div>
             <div id="hcSeg4" class="bg-[#f97316]/20" title="HOT"></div>
             <div id="hcSeg5" class="bg-[#66f29b]/20" title="SCORCHING"></div>
+          </div>
+          <div class="flex justify-between items-center gap-1 pt-0.5">
+            <span id="bleTrendBadge" class="text-[6px] text-[#94a3b8] truncate">SPIN 360° TO MAP BLE PEAK</span>
+            <button id="resetBleSweepBtn" type="button" class="px-1.5 py-0.5 bg-[#1a221f] border border-[#46574f] text-[6px] text-[#38bdf8] hover:border-[#38bdf8] cursor-pointer shrink-0">
+              360° CLR
+            </button>
           </div>
         </div>
         <button
@@ -942,6 +965,10 @@
       bleSignalSource: 'NONE', // 'LIVE_BLE' | 'SIM' | 'NONE'
       rssiHistory: [],
       smoothedRssi: null,
+      rssiBaseline: null,
+      rssiTrendDelta: 0,
+      bleSectors: new Array(12).fill(null), // 12 x 30° compass sectors for 360° body-shadow sweep
+      peakBleSector: null,
       approxBleMeters: null,
       lastBlePacketAt: 0,
       simRssiActive: false,
@@ -1076,6 +1103,37 @@
       state.approxBleMeters = Number(Math.pow(10, (-59 - cleanRssi) / (10 * 2.2)).toFixed(1));
       state.bleSignalSource = sourceLabel;
       state.lastBlePacketAt = Date.now();
+
+      // Track slow ~3s baseline for instant WARMER ▲ / COLDER ▼ feedback
+      if (state.rssiBaseline === null) {
+        state.rssiBaseline = cleanRssi;
+      } else {
+        state.rssiBaseline = 0.06 * cleanRssi + 0.94 * state.rssiBaseline;
+      }
+      state.rssiTrendDelta = Number((cleanRssi - state.rssiBaseline).toFixed(1));
+
+      // Record RSSI into current 30° compass sector for 360° body-shadow direction finding
+      const sector = Math.floor((((state.headingDeg % 360) + 360) % 360) / 30) % 12;
+      if (state.bleSectors[sector] === null) {
+        state.bleSectors[sector] = cleanRssi;
+      } else {
+        state.bleSectors[sector] = 0.35 * cleanRssi + 0.65 * state.bleSectors[sector];
+      }
+
+      // Compute Peak BLE Sector once >= 3 sectors have been swept
+      let bestIdx = null;
+      let bestVal = -999;
+      let sampledCount = 0;
+      for (let i = 0; i < 12; i++) {
+        if (state.bleSectors[i] !== null) {
+          sampledCount++;
+          if (state.bleSectors[i] > bestVal) {
+            bestVal = state.bleSectors[i];
+            bestIdx = i;
+          }
+        }
+      }
+      state.peakBleSector = sampledCount >= 3 ? bestIdx : null;
     }
 
     function classifyHotCold(rssi) {
@@ -1279,6 +1337,30 @@
             ? `~${state.approxBleMeters}M | ${activeRssi} dBm`
             : `${activeRssi} dBm`
           : '--- dBm';
+
+      const trendEl = document.getElementById('bleTrendBadge');
+      if (trendEl) {
+        if (activeRssi === null) {
+          trendEl.textContent = 'SPIN 360° TO MAP BLE PEAK';
+          trendEl.style.color = '#94a3b8';
+        } else if (state.peakBleSector !== null) {
+          const peakDeg = state.peakBleSector * 30 + 15;
+          const relPeak = Math.round(((peakDeg - state.headingDeg + 540) % 360) - 180);
+          const dirTxt = Math.abs(relPeak) <= 20 ? '↑ FACE PEAK' : relPeak > 0 ? `→ PEAK +${relPeak}°` : `← PEAK ${relPeak}°`;
+          const deltaTxt = state.rssiTrendDelta >= 1.2 ? '▲ WARMER' : state.rssiTrendDelta <= -1.2 ? '▼ COLDER' : '● STEADY';
+          trendEl.textContent = `${dirTxt} | ${deltaTxt}`;
+          trendEl.style.color = Math.abs(relPeak) <= 20 ? '#66f29b' : '#38bdf8';
+        } else if (state.rssiTrendDelta >= 1.2) {
+          trendEl.textContent = `▲ GETTING WARMER (+${state.rssiTrendDelta} dB)`;
+          trendEl.style.color = '#66f29b';
+        } else if (state.rssiTrendDelta <= -1.2) {
+          trendEl.textContent = `▼ GETTING COLDER (${state.rssiTrendDelta} dB)`;
+          trendEl.style.color = '#f26357';
+        } else {
+          trendEl.textContent = 'SPIN SLOWLY AT CHEST FOR 360° PEAK';
+          trendEl.style.color = '#ffd059';
+        }
+      }
       for (let i = 1; i <= 5; i++) {
         const seg = document.getElementById(`hcSeg${i}`);
         seg.style.backgroundColor = i <= activeTier ? hcColors[i - 1] : 'rgba(255,255,255,0.08)';
@@ -1321,6 +1403,8 @@
         state.distanceMeters !== null
           ? `DIST: ${state.distanceMeters}M (±${state.userPos?.accuracy ?? '?'}M) | ${state.bearingDeg}°`
           : 'DIST: ---M | BRG: ---°';
+
+      updatePerspectiveGuide();
 
       // Redraw Leaflet Layers
       zoneOverlayLayer.clearLayers();
@@ -1454,17 +1538,56 @@
       radarCtx.lineTo(cx + Math.cos(state.radarAngle) * maxR, cy + Math.sin(state.radarAngle) * maxR);
       radarCtx.stroke();
 
-      // Target Blip & Hot/Cold Sonar Ping
-      if (state.ring3Unlocked) {
-        if (state.bearingDeg !== null && state.distanceMeters !== null) {
-          const rad = ((state.bearingDeg - 90) * Math.PI) / 180;
-          const normDist = Math.min(1, state.distanceMeters / 40);
-          const bx = cx + Math.cos(rad) * (normDist * (maxR - 4));
-          const by = cy + Math.sin(rad) * (normDist * (maxR - 4));
-          radarCtx.fillStyle = state.hotCold.radarColor;
-          radarCtx.fillRect(Math.round(bx) - 2, Math.round(by) - 2, 4, 4);
-        }
+      // 12 o'clock notch = straight ahead of your phone
+      radarCtx.fillStyle = '#ffd059';
+      radarCtx.beginPath();
+      radarCtx.moveTo(cx, 1);
+      radarCtx.lineTo(cx - 3, 5);
+      radarCtx.lineTo(cx + 3, 5);
+      radarCtx.closePath();
+      radarCtx.fill();
 
+      // Egocentric 360° BLE Body-Shadow Polar Heatmap (rotated relative to phoneHeading)
+      if (state.ring3Unlocked) {
+        let minSec = 999, maxSec = -999;
+        for (let i = 0; i < 12; i++) {
+          if (state.bleSectors[i] !== null) {
+            if (state.bleSectors[i] < minSec) minSec = state.bleSectors[i];
+            if (state.bleSectors[i] > maxSec) maxSec = state.bleSectors[i];
+          }
+        }
+        const span = Math.max(4, maxSec - minSec);
+        for (let i = 0; i < 12; i++) {
+          if (state.bleSectors[i] === null) continue;
+          const normStrength = (state.bleSectors[i] - minSec) / span; // 0..1
+          const centerDeg = i * 30 + 15 - state.headingDeg;
+          const a1 = ((centerDeg - 13 - 90) * Math.PI) / 180;
+          const a2 = ((centerDeg + 13 - 90) * Math.PI) / 180;
+          radarCtx.strokeStyle = i === state.peakBleSector
+            ? '#38bdf8'
+            : normStrength > 0.65
+            ? 'rgba(102, 242, 155, 0.85)'
+            : 'rgba(100, 116, 139, 0.45)';
+          radarCtx.lineWidth = i === state.peakBleSector ? 3 : 2;
+          radarCtx.beginPath();
+          radarCtx.arc(cx, cy, maxR - 3, a1, a2);
+          radarCtx.stroke();
+        }
+      }
+
+      // Egocentric GPS Target Blip (relative to phoneHeading: top = straight ahead!)
+      if (state.ring1Unlocked && state.bearingDeg !== null && state.distanceMeters !== null) {
+        const relAngle = state.bearingDeg - state.headingDeg;
+        const rad = ((relAngle - 90) * Math.PI) / 180;
+        const normDist = Math.min(1, state.distanceMeters / 40);
+        const bx = cx + Math.cos(rad) * (normDist * (maxR - 5));
+        const by = cy + Math.sin(rad) * (normDist * (maxR - 5));
+        radarCtx.fillStyle = Math.abs(((relAngle + 540) % 360) - 180) <= 18 ? '#66f29b' : '#ffd059';
+        radarCtx.fillRect(Math.round(bx) - 2, Math.round(by) - 2, 4, 4);
+      }
+
+      // Hot/Cold Sonar Ping
+      if (state.ring3Unlocked) {
         const activeRssi = state.simRssiActive ? state.simRssiValue : state.smoothedRssi;
         if (activeRssi !== null) {
           state.sonarTickCounter++;
@@ -2005,6 +2128,15 @@
     document.getElementById('btnTarget').addEventListener('click', openTargetTerminal);
     document.getElementById('btnFound').addEventListener('click', submitRelicFound);
     document.getElementById('markRelicFoundBtn').addEventListener('click', submitRelicFound);
+    document.getElementById('resetBleSweepBtn').addEventListener('click', () => {
+      state.bleSectors = new Array(12).fill(null);
+      state.peakBleSector = null;
+      state.rssiBaseline = state.smoothedRssi;
+      state.rssiTrendDelta = 0;
+      sfx.click();
+      refreshTrackerState();
+      showMapToast('360° BLE SWEEP CLEARED — SPIN SLOWLY');
+    });
     document.getElementById('scanRelicSignalBtn').addEventListener('click', startBleRelicScan);
     document.getElementById('btnBleScan').addEventListener('click', startBleRelicScan);
     document.getElementById('btnGlitch').addEventListener('click', triggerZemoDoomStallGlitch);
@@ -2095,6 +2227,50 @@
       if (arrowEl) {
         arrowEl.style.transform = `rotate(${phoneHeading.toFixed(1)}deg)`;
       }
+      updatePerspectiveGuide();
+    }
+
+    function updatePerspectiveGuide() {
+      const bar = document.getElementById('perspectiveGuideBar');
+      const arrowSvg = document.getElementById('perspectiveArrowSvg');
+      const dirText = document.getElementById('perspectiveDirText');
+      const distText = document.getElementById('perspectiveDistText');
+      if (!bar || !arrowSvg || !dirText || !distText) return;
+
+      if (!state.ring1Unlocked || state.bearingDeg === null || state.distanceMeters === null) {
+        bar.classList.add('hidden');
+        return;
+      }
+
+      bar.classList.remove('hidden');
+      const rel = ((state.bearingDeg - state.headingDeg + 540) % 360) - 180; // -180..+180
+      arrowSvg.style.transform = `rotate(${rel.toFixed(1)}deg)`;
+
+      const absRel = Math.abs(Math.round(rel));
+      let label = '';
+      let color = '#ffd059';
+      if (state.distanceMeters <= 3) {
+        label = '◎ AT TARGET ZONE';
+        color = '#66f29b';
+      } else if (absRel <= 18) {
+        label = '↑ WALK STRAIGHT';
+        color = '#66f29b';
+      } else if (rel > 18 && rel <= 65) {
+        label = `↗ RIGHT ${absRel}°`;
+      } else if (rel > 65 && rel <= 125) {
+        label = `→ TURN RIGHT ${absRel}°`;
+      } else if (rel < -18 && rel >= -65) {
+        label = `↖ LEFT ${absRel}°`;
+      } else if (rel < -65 && rel >= -125) {
+        label = `← TURN LEFT ${absRel}°`;
+      } else {
+        label = '↺ TURN AROUND';
+        color = '#f26357';
+      }
+
+      dirText.textContent = label;
+      dirText.style.color = color;
+      distText.textContent = `REDUCE DIST: ${state.distanceMeters}M`;
     }
 
     function handleAbsoluteOrientation(event) {
