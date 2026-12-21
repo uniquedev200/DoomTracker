@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DOOM-TRACER // SAILBOAT ADMIN CALIBRATOR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --doom-chassis: #196b3b;
+      --doom-chassis-hi: #288d52;
+      --doom-chassis-lo: #0f4726;
+      --doom-border: #080b09;
+      --doom-gold: #e6a82e;
+      --doom-gold-hi: #ffd059;
+      --doom-gold-lo: #99690f;
+      --doom-emerald: #2cc96b;
+      --doom-emerald-hi: #66f29b;
+      --doom-emerald-lo: #167a3e;
+      --doom-crimson: #d94136;
+      --doom-crimson-hi: #f26357;
+      --doom-crimson-lo: #8f221a;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at center, #0e1c14 0%, #040705 100%);
+      font-family: 'Press Start 2P', monospace;
+      color: #e8f5ee;
+      padding: 12px;
+    }
+    .pixel-chassis {
+      background-color: var(--doom-chassis);
+      border: 4px solid var(--doom-border);
+      box-shadow: inset 4px 4px 0 var(--doom-chassis-hi), inset -4px -4px 0 var(--doom-chassis-lo), 0 18px 40px rgba(0,0,0,0.9);
+    }
+    .btn-pixel {
+      border: 3px solid var(--doom-border);
+      cursor: pointer;
+    }
+    .btn-pixel:active { transform: translateY(2px); }
+    .btn-emerald {
+      background-color: var(--doom-emerald);
+      color: #06170d;
+      box-shadow: inset 2px 2px 0 var(--doom-emerald-hi), inset -2px -3px 0 var(--doom-emerald-lo);
+    }
+    .btn-gold {
+      background-color: var(--doom-gold);
+      color: #1c1203;
+      box-shadow: inset 2px 2px 0 var(--doom-gold-hi), inset -2px -3px 0 var(--doom-gold-lo);
+    }
+    .btn-crimson {
+      background-color: var(--doom-crimson);
+      color: #fff3f2;
+      box-shadow: inset 2px 2px 0 var(--doom-crimson-hi), inset -2px -3px 0 var(--doom-crimson-lo);
+    }
+  </style>
+</head>
+<body>
+  <div class="max-w-xl mx-auto pixel-chassis rounded-lg p-3.5 sm:p-4 space-y-4">
+    <div class="flex items-center justify-between gap-2 border-b-[3px] border-[#080b09] pb-3">
+      <div>
+        <div class="text-[8px] text-[#ffd059]">LATVERIA COMMAND // /ADMIN</div>
+        <h1 class="text-xs sm:text-sm text-[#66f29b] mt-1">SAILBOAT 1–5 GPS CALIBRATOR</h1>
+      </div>
+      <a href="/" class="btn-pixel btn-gold px-2.5 py-1.5 rounded text-[7.5px] font-bold">TRACKER</a>
+    </div>
+
+    <!-- LOGIN GATE -->
+    <form id="loginForm" class="bg-[#07140d] border-[3px] border-[#080b09] p-4 rounded space-y-3">
+      <div class="text-[9px] text-[#ffd059]">ADMIN AUTHENTICATION REQUIRED</div>
+      <p class="text-[7.5px] text-[#94a3b8] leading-relaxed">
+        Enter organizer password to calibrate Sailboat 1–5 coordinates directly into the Supabase DB.
+      </p>
+      <input
+        id="adminPassInput"
+        type="password"
+        placeholder="ADMIN PASSWORD"
+        required
+        class="w-full bg-[#040c08] border-2 border-[#2cc96b] px-3 py-2 text-[9px] text-[#66f29b] focus:outline-none"
+      />
+      <div id="loginError" class="text-[7.5px] text-[#f26357]"></div>
+      <button type="submit" class="btn-pixel btn-emerald w-full py-2 text-[9px] font-bold">
+        UNLOCK SAILBOAT CALIBRATION
+      </button>
+    </form>
+
+    <!-- CALIBRATOR DASHBOARD -->
+    <div id="adminDashboard" class="hidden space-y-3">
+      <!-- Live Phone GPS Status -->
+      <div class="bg-[#07140d] border-[3px] border-[#080b09] p-3 rounded flex items-center justify-between gap-2">
+        <div class="space-y-1">
+          <div class="text-[7.5px] text-[#ffd059]">YOUR LIVE PHONE GPS</div>
+          <div id="liveGpsCoords" class="text-[8.5px] text-[#66f29b]">ACQUIRING SATELLITES...</div>
+        </div>
+        <span id="liveGpsAcc" class="px-2 py-1 bg-[#0f4726] border-2 border-[#080b09] text-[7.5px] text-[#ffd059]">
+          WAIT
+        </span>
+      </div>
+
+      <div id="adminToast" class="hidden bg-[#040c08] border-2 border-[#ffd059] px-3 py-2 text-[8px] text-[#ffd059] text-center"></div>
+
+      <!-- Sailboats 1-5 Cards -->
+      <div id="sailboatList" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <script>
+    let adminToken = localStorage.getItem('doom_tracker_admin_token') || '';
+    let livePos = null;
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('adminToast');
+      el.textContent = msg;
+      el.style.borderColor = isError ? '#d94136' : '#66f29b';
+      el.style.color = isError ? '#f26357' : '#66f29b';
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function startGps() {
+      if (!('geolocation' in navigator)) {
+        document.getElementById('liveGpsCoords').textContent = 'GEOLOCATION UNSUPPORTED';
+        return;
+      }
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = Math.round(pos.coords.accuracy || 0);
+          livePos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc };
+          document.getElementById('liveGpsCoords').textContent =
+            `${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)}`;
+          const accEl = document.getElementById('liveGpsAcc');
+          accEl.textContent = `±${acc}M`;
+          accEl.style.color = acc <= 12 ? '#66f29b' : '#ffd059';
+        },
+        (err) => {
+          document.getElementById('liveGpsCoords').textContent = `GPS ERR: ${err.message}`;
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    }
+
+    async function loadSailboats() {
+      const res = await fetch('/api/admin/sailboats', {
+        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
+      });
+      if (res.status === 401) {
+        document.getElementById('loginForm').classList.remove('hidden');
+        document.getElementById('adminDashboard').classList.add('hidden');
+        return false;
+      }
+      const data = await res.json();
+      document.getElementById('loginForm').classList.add('hidden');
+      document.getElementById('adminDashboard').classList.remove('hidden');
+      renderSailboats(data.sailboats || []);
+      return true;
+    }
+
+    function renderSailboats(boats) {
+      const root = document.getElementById('sailboatList');
+      root.innerHTML = boats
+        .map((b) => {
+          const n = b.sailboat_number;
+          const teamTxt = b.assigned_team
+            ? `${b.assigned_team.team_name} (${b.assigned_team.team_code}) • IP ${b.assigned_team.last_ip || '?'}`
+            : 'UNASSIGNED';
+          return `
+            <div class="bg-[#07140d] border-[3px] border-[#080b09] rounded p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[9.5px] text-[#66f29b] font-bold">SAILBOAT #${n}</div>
+                  <div class="text-[7px] text-[#ffd059] mt-0.5">${teamTxt}</div>
+                </div>
+                <a href="/?boat=${n}" target="_blank" class="btn-pixel btn-gold px-2 py-1 text-[7px] font-bold">
+                  TEST
+                </a>
+              </div>
+
+              <button
+                type="button"
+                onclick="setToCurrentGps(${n})"
+                class="btn-pixel btn-emerald w-full py-2 text-[8px] font-bold"
+              >
+                SET SAILBOAT #${n} TO MY CURRENT GPS
+              </button>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[6.5px] text-[#94a3b8] mb-1">LATITUDE</label>
+                  <input id="lat_${n}" type="number" step="any" value="${b.target_lat}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
+                </div>
+                <div>
+                  <label class="block text-[6.5px] text-[#94a3b8] mb-1">LONGITUDE</label>
+                  <input id="lng_${n}" type="number" step="any" value="${b.target_lng}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[6.5px] text-[#94a3b8] mb-1">BLE DEVICE NAME</label>
+                  <input id="bleName_${n}" type="text" value="${b.ble_device_name}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+                </div>
+                <div>
+                  <label class="block text-[6.5px] text-[#94a3b8] mb-1">BLE SERVICE UUID</label>
+                  <input id="bleUuid_${n}" type="text" value="${b.ble_service_uuid}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[7.5px] text-[#66f29b] lowercase" />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onclick="saveBoat(${n})"
+                class="btn-pixel btn-gold w-full py-1.5 text-[7.5px] font-bold"
+              >
+                SAVE MANUAL EDITS FOR BOAT #${n}
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    async function saveBoat(n, overrideLat = null, overrideLng = null) {
+      const lat = overrideLat !== null ? overrideLat : parseFloat(document.getElementById(`lat_${n}`).value);
+      const lng = overrideLng !== null ? overrideLng : parseFloat(document.getElementById(`lng_${n}`).value);
+      const bleName = document.getElementById(`bleName_${n}`).value.trim().toUpperCase();
+      const bleUuid = document.getElementById(`bleUuid_${n}`).value.trim().toLowerCase();
+
+      if (Number.isNaN(lat) || Number.isNaN(lng)) {
+        showToast(`INVALID COORDINATES FOR BOAT #${n}`, true);
+        return;
+      }
+
+      const res = await fetch(`/api/admin/sailboat/${n}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {}),
+        },
+        body: JSON.stringify({
+          target_lat: lat,
+          target_lng: lng,
+          ble_device_name: bleName,
+          ble_service_uuid: bleUuid,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.detail || `SAVE FAILED (${res.status})`, true);
+        return;
+      }
+      showToast(`SAILBOAT #${n} SAVED TO DB (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
+      await loadSailboats();
+    }
+
+    window.setToCurrentGps = async function (n) {
+      if (livePos) {
+        await saveBoat(n, livePos.lat, livePos.lng);
+      } else if ('geolocation' in navigator) {
+        showToast('ACQUIRING HIGH-ACCURACY GPS...');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => saveBoat(n, pos.coords.latitude, pos.coords.longitude),
+          (err) => showToast(`GPS ERROR: ${err.message}`, true),
+          { enableHighAccuracy: true, timeout: 10000 }
+        );
+      }
+    };
+
+    window.saveBoat = saveBoat;
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('adminPassInput').value;
+      document.getElementById('loginError').textContent = '';
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        if (!res.ok) {
+          document.getElementById('loginError').textContent = 'INVALID ADMIN PASSWORD';
+          return;
+        }
+        const data = await res.json();
+        adminToken = data.token || '';
+        localStorage.setItem('doom_tracker_admin_token', adminToken);
+        startGps();
+        await loadSailboats();
+      } catch (err) {
+        document.getElementById('loginError').textContent = 'CONNECTION ERROR';
+      }
+    });
+
+    (async () => {
+      const ok = await loadSailboats();
+      if (ok) startGps();
+    })();
+  </script>
+</body>
+</html>

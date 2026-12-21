@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 
   <style>
     :root {
@@ -256,6 +257,9 @@
         </span>
         <button id="quickCalibrateBtn" type="button" title="Set target 5m zone to my current GPS" class="px-1.5 py-0.5 bg-[#e6a82e] border-2 border-[#080b09] text-[7px] text-[#1c1203] font-bold cursor-pointer">
           SET TGT
+        </button>
+        <button id="scanQrBtn" type="button" title="Scan Sailboat / Team QR from Lab Portal" class="px-1.5 py-0.5 bg-[#2cc96b] border-2 border-[#080b09] text-[7px] text-[#06170d] font-bold cursor-pointer">
+          SCAN QR
         </button>
         <span id="eventTimerDisplay" class="px-1.5 py-0.5 bg-[#080b09] border-2 border-[#288d52] text-[7.5px] text-[#ffd059]">
           45:00
@@ -789,6 +793,37 @@
       <div id="terminalModalBody" class="flex-1 overflow-y-auto p-3 text-[8.5px] sm:text-[9.5px] leading-relaxed space-y-2.5"></div>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- RETRO 16-BIT CAMERA QR SCANNER MODAL                                -->
+    <!-- =================================================================== -->
+    <div
+      id="qrScannerModal"
+      class="hidden absolute inset-2.5 z-50 bg-[#07140d]/95 border-[4px] border-[#080b09] rounded-md flex flex-col shadow-[0_0_0_4px_#ffd059,0_14px_35px_rgba(0,0,0,0.95)]"
+    >
+      <div class="bg-[#196b3b] border-b-[3px] border-[#080b09] px-3 py-2 flex items-center justify-between">
+        <span class="text-[9px] sm:text-[10px] text-[#ffd059] tracking-wider">
+          QR SCANNER // SAILBOAT LINK
+        </span>
+        <button id="closeQrModalBtn" type="button" class="btn-pixel btn-crimson px-2 py-0.5 text-[9px]">
+          X
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-3 space-y-2.5 flex flex-col items-center">
+        <div class="relative w-full aspect-square max-h-[250px] bg-[#040c08] border-[3px] border-[#2cc96b] overflow-hidden flex items-center justify-center">
+          <video id="qrVideo" playsinline muted class="w-full h-full object-cover"></video>
+          <canvas id="qrCanvas" class="hidden"></canvas>
+          <div class="pointer-events-none absolute inset-6 border-2 border-[#ffd059]/80"></div>
+        </div>
+        <div id="qrScanStatus" class="text-[7.5px] text-[#ffd059] text-center">
+          POINT CAMERA AT LAB PORTAL QR CODE
+        </div>
+        <form id="manualQrForm" class="w-full flex gap-1.5 pt-1 border-t border-[#288d52]">
+          <input id="manualQrInput" type="text" placeholder="TEAM-01 or BOAT # (1-5)" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8px] text-[#66f29b] uppercase" />
+          <button type="submit" class="btn-pixel btn-gold px-2.5 py-1 text-[8px] font-bold">LOAD</button>
+        </form>
+      </div>
+    </div>
+
   </div>
 
   <!-- ===================================================================== -->
@@ -1225,7 +1260,10 @@
       const mapEl = document.getElementById('tacticalMap');
       const staticEl = document.getElementById('jammedStaticOverlay');
 
-      document.getElementById('hudTeamId').textContent = state.config.team_id || 'LATVERIA-01';
+      const teamLabel = state.config.team_id || 'LATVERIA-01';
+      document.getElementById('hudTeamId').textContent = state.config.sailboat_number
+        ? `BOAT #${state.config.sailboat_number} • ${teamLabel}`
+        : teamLabel;
 
       if (!state.ring1Unlocked) {
         mapEl.classList.add('map-jammed-blur');
@@ -1799,6 +1837,7 @@
       const activeRssi = state.simRssiActive ? state.simRssiValue : state.smoothedRssi;
       const payload = {
         team_id: state.config.team_id,
+        sailboat_number: state.config.sailboat_number || null,
         timestamp: new Date().toISOString(),
         rssi: activeRssi,
         lat: state.userPos ? state.userPos.lat : state.config.target_lat,
@@ -2399,8 +2438,158 @@
     }, 1000);
 
     // =========================================================================
-    // 11. BOOT SEQUENCE (LOAD /api/config + START GPS)
+    // 11. QR SCANNER + DB SAILBOAT TARGET LOADER + BOOT SEQUENCE
     // =========================================================================
+    let qrStream = null;
+    let qrScanTimer = null;
+
+    async function loadTargetFromDb({ team = null, boat = null }) {
+      const qs = new URLSearchParams();
+      if (team) qs.set('team', team);
+      if (boat) qs.set('boat', String(boat));
+      try {
+        const res = await fetch(`/api/team-target?${qs.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        state.config.sailboat_number = data.sailboat_number;
+        state.config.target_lat = data.target_lat;
+        state.config.target_lng = data.target_lng;
+        if (data.ble_device_name) state.config.ble_device_name = data.ble_device_name;
+        if (data.ble_service_uuid) state.config.ble_service_uuid = data.ble_service_uuid;
+        if (data.team_code) state.config.team_id = data.team_code;
+
+        localStorage.setItem(
+          'doom_target_coords',
+          JSON.stringify({
+            lat: data.target_lat,
+            lng: data.target_lng,
+            sailboat_number: data.sailboat_number,
+            team_id: state.config.team_id,
+            ble_device_name: state.config.ble_device_name,
+            ble_service_uuid: state.config.ble_service_uuid,
+          })
+        );
+
+        refreshTrackerState();
+        map.setView([state.config.target_lat, state.config.target_lng], 18);
+        sfx.ringShatter();
+        showMapToast(`SAILBOAT #${data.sailboat_number} TARGET LOADED (${data.team_code || 'DB'})`);
+        return true;
+      } catch (err) {
+        showMapToast(`DB TARGET ERR: ${err.message}`);
+        return false;
+      }
+    }
+
+    function parseQrText(rawText) {
+      const txt = (rawText || '').trim();
+      if (!txt) return null;
+
+      try {
+        const u = new URL(txt);
+        const team = u.searchParams.get('team');
+        const boat = u.searchParams.get('boat');
+        if (team || boat) {
+          return { team, boat: boat ? parseInt(boat, 10) : null };
+        }
+      } catch (e) {}
+
+      if (txt.startsWith('{')) {
+        try {
+          const obj = JSON.parse(txt);
+          return {
+            team: obj.team || obj.team_code || null,
+            boat: obj.boat || obj.sailboat_number ? parseInt(obj.boat || obj.sailboat_number, 10) : null,
+          };
+        } catch (e) {}
+      }
+
+      const boatMatch = txt.match(/^(?:BOAT|SAILBOAT)[\s:#-]*([1-5])$/i) || txt.match(/^([1-5])$/);
+      if (boatMatch) {
+        return { team: null, boat: parseInt(boatMatch[1], 10) };
+      }
+
+      return { team: txt.toUpperCase(), boat: null };
+    }
+
+    function stopQrScanner() {
+      if (qrScanTimer) {
+        cancelAnimationFrame(qrScanTimer);
+        qrScanTimer = null;
+      }
+      if (qrStream) {
+        qrStream.getTracks().forEach((t) => t.stop());
+        qrStream = null;
+      }
+      document.getElementById('qrScannerModal').classList.add('hidden');
+    }
+
+    async function openQrScanner() {
+      const qrModal = document.getElementById('qrScannerModal');
+      const video = document.getElementById('qrVideo');
+      const canvas = document.getElementById('qrCanvas');
+      const statusEl = document.getElementById('qrScanStatus');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      qrModal.classList.remove('hidden');
+      sfx.click();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = 'CAMERA UNAVAILABLE — ENTER TEAM OR BOAT # BELOW';
+        return;
+      }
+
+      try {
+        qrStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        video.srcObject = qrStream;
+        await video.play();
+        statusEl.textContent = 'SCANNING... POINT AT LAB PORTAL QR CODE';
+
+        const tick = async () => {
+          if (!qrStream) return;
+          if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            if (typeof window.jsQR === 'function') {
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+              if (code && code.data) {
+                const parsed = parseQrText(code.data);
+                if (parsed) {
+                  statusEl.textContent = 'QR DETECTED! LOADING SAILBOAT FROM DB...';
+                  stopQrScanner();
+                  await loadTargetFromDb(parsed);
+                  return;
+                }
+              }
+            }
+          }
+          qrScanTimer = requestAnimationFrame(tick);
+        };
+        qrScanTimer = requestAnimationFrame(tick);
+      } catch (err) {
+        statusEl.textContent = `CAM BLOCKED (${err.message}) — ENTER TEAM/BOAT BELOW`;
+      }
+    }
+
+    document.getElementById('scanQrBtn').addEventListener('click', openQrScanner);
+    document.getElementById('closeQrModalBtn').addEventListener('click', () => {
+      sfx.click();
+      stopQrScanner();
+    });
+    document.getElementById('manualQrForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const parsed = parseQrText(document.getElementById('manualQrInput').value);
+      if (!parsed) return;
+      stopQrScanner();
+      await loadTargetFromDb(parsed);
+    });
+
     async function boot() {
       let loadedFromServer = false;
       try {
@@ -2419,9 +2608,25 @@
           if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
             state.config.target_lat = saved.lat;
             state.config.target_lng = saved.lng;
+            if (saved.sailboat_number) state.config.sailboat_number = saved.sailboat_number;
+            if (saved.team_id) state.config.team_id = saved.team_id;
+            if (saved.ble_device_name) state.config.ble_device_name = saved.ble_device_name;
+            if (saved.ble_service_uuid) state.config.ble_service_uuid = saved.ble_service_uuid;
           }
         } catch (e) {}
       }
+
+      // If opened from a Lab Portal QR code (?team=...&boat=...), load live Sailboat target from DB
+      const params = new URLSearchParams(window.location.search);
+      const qTeam = params.get('team');
+      const qBoat = params.get('boat');
+      if (qTeam || qBoat) {
+        await loadTargetFromDb({
+          team: qTeam,
+          boat: qBoat ? parseInt(qBoat, 10) : null,
+        });
+      }
+
       map.setView([state.config.target_lat, state.config.target_lng], 18);
 
       resizeRadar();
