@@ -55,22 +55,29 @@ def ensure_db_ready() -> None:
             """
             CREATE TABLE IF NOT EXISTS sailboat_targets (
                 sailboat_number INTEGER PRIMARY KEY CHECK (sailboat_number BETWEEN 1 AND 5),
-                target_lat DOUBLE PRECISION NOT NULL DEFAULT 13.0775,
-                target_lng DOUBLE PRECISION NOT NULL DEFAULT 80.1972,
-                ble_device_name TEXT NOT NULL DEFAULT 'LATVERIA-RELIC-01',
-                ble_service_uuid TEXT NOT NULL DEFAULT '4fafc201-1fb5-459e-8fcc-c5c9c331914b',
+                target_lat DOUBLE PRECISION DEFAULT NULL,
+                target_lng DOUBLE PRECISION DEFAULT NULL,
+                ble_device_name TEXT NOT NULL DEFAULT '',
+                ble_service_uuid TEXT NOT NULL DEFAULT '',
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
+        )
+        conn.execute("ALTER TABLE sailboat_targets ALTER COLUMN target_lat DROP NOT NULL")
+        conn.execute("ALTER TABLE sailboat_targets ALTER COLUMN target_lng DROP NOT NULL")
+        conn.execute("ALTER TABLE sailboat_targets ALTER COLUMN target_lat DROP DEFAULT")
+        conn.execute("ALTER TABLE sailboat_targets ALTER COLUMN target_lng DROP DEFAULT")
+        conn.execute(
+            "UPDATE sailboat_targets SET target_lat = NULL, target_lng = NULL WHERE ABS(target_lat - 13.0775) < 0.0001 AND ABS(target_lng - 80.1972) < 0.0001"
         )
         for boat_num in range(1, 6):
             conn.execute(
                 """
                 INSERT INTO sailboat_targets (sailboat_number, target_lat, target_lng, ble_device_name, ble_service_uuid)
-                VALUES (%s, %s, %s, %s, %s)
+                VALUES (%s, NULL, NULL, %s, '')
                 ON CONFLICT (sailboat_number) DO NOTHING
                 """,
-                (boat_num, 13.0775, 80.1972, f"LATVERIA-RELIC-0{boat_num}", "4fafc201-1fb5-459e-8fcc-c5c9c331914b"),
+                (boat_num, f"BOAT-{boat_num:02d}"),
             )
         conn.commit()
     _db_initialized = True
@@ -172,13 +179,13 @@ def ensure_self_signed_cert(lan_ip: str) -> None:
 def load_config() -> Dict[str, Any]:
     if not CONFIG_PATH.exists():
         return {
-            "team_id": "LATVERIA-01",
-            "target_lat": 13.0775,
-            "target_lng": 80.1972,
+            "team_id": "UNREGISTERED",
+            "target_lat": None,
+            "target_lng": None,
             "zone_radii_meters": [30, 15, 5],
-            "ble_device_name": "LATVERIA-RELIC-01",
-            "ble_service_uuid": "4fafc201-1fb5-459e-8fcc-c5c9c331914b",
-            "level_codes": {"level1": "1", "level2": "2", "level3": "3"},
+            "ble_device_name": "",
+            "ble_service_uuid": "",
+            "level_codes": {},
         }
     return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 
@@ -392,13 +399,17 @@ async def get_team_target(
     if not sb_row:
         raise HTTPException(status_code=404, detail=f"Sailboat #{resolved_boat} not found in DB")
 
+    lat_val = float(sb_row["target_lat"]) if sb_row["target_lat"] is not None else None
+    lng_val = float(sb_row["target_lng"]) if sb_row["target_lng"] is not None else None
+    registered = lat_val is not None and lng_val is not None
+
     result = {
         "ok": True,
         "sailboat_number": int(sb_row["sailboat_number"]),
-        "target_lat": float(sb_row["target_lat"]),
-        "target_lng": float(sb_row["target_lng"]),
-        "ble_device_name": sb_row["ble_device_name"],
-        "ble_service_uuid": sb_row["ble_service_uuid"],
+        "registered": registered,
+        "target_lat": lat_val,
+        "target_lng": lng_val,
+        "message": None if registered else "Location not registered",
         "team_code": team_info["team_code"] if team_info else (team.strip().upper() if team else f"BOAT-{resolved_boat:02d}"),
         "team_name": team_info["team_name"] if team_info else None,
         "last_ip": team_info["last_ip"] if team_info else None,

@@ -258,8 +258,8 @@
         <button id="quickCalibrateBtn" type="button" title="Set target 5m zone to my current GPS" class="px-1.5 py-0.5 bg-[#e6a82e] border-2 border-[#080b09] text-[7px] text-[#1c1203] font-bold cursor-pointer">
           SET TGT
         </button>
-        <button id="scanQrBtn" type="button" title="Scan Sailboat / Team QR from Lab Portal" class="px-1.5 py-0.5 bg-[#2cc96b] border-2 border-[#080b09] text-[7px] text-[#06170d] font-bold cursor-pointer">
-          SCAN QR
+        <button id="scanQrBtn" type="button" title="Select Sailboat Number (1-5)" class="px-1.5 py-0.5 bg-[#2cc96b] border-2 border-[#080b09] text-[7px] text-[#06170d] font-bold cursor-pointer">
+          BOAT #
         </button>
         <span id="eventTimerDisplay" class="px-1.5 py-0.5 bg-[#080b09] border-2 border-[#288d52] text-[7.5px] text-[#ffd059]">
           45:00
@@ -693,7 +693,7 @@
             type="button"
             class="btn-pixel btn-steel h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
           >
-            BLE SCAN
+            REFRESH
           </button>
           <button
             id="btnCenter"
@@ -957,23 +957,20 @@
     // =========================================================================
     const state = {
       config: {
-        team_id: 'LATVERIA-01',
-        target_lat: 13.0775,
-        target_lng: 80.1972,
+        team_id: 'SELECT BOAT',
+        sailboat_number: null,
+        target_lat: null,
+        target_lng: null,
         zone_radii_meters: [30, 15, 5],
-        ble_device_name: 'LATVERIA-RELIC-01',
-        ble_service_uuid: '4fafc201-1fb5-459e-8fcc-c5c9c331914b',
-        level_codes: {
-          level1: '1',
-          level2: '2',
-          level3: '3',
-        },
+        ble_device_name: '',
+        ble_service_uuid: '',
+        level_codes: {},
       },
 
-      // Progressive 3-Ring Lock State
-      ring1Unlocked: false, // 30m zone
-      ring2Unlocked: false, // 15m zone + BLE armed
-      ring3Unlocked: false, // 5m zone + Live BLE Hot/Cold
+      // Unlocked by default (no extra locks)
+      ring1Unlocked: true,
+      ring2Unlocked: true,
+      ring3Unlocked: true,
 
       // Live GPS & Gyroscope Heading State
       userPos: null, // { lat, lng, accuracy }
@@ -1030,8 +1027,8 @@
     // 3. LEAFLET TACTICAL MAP INITIALIZATION
     // =========================================================================
     const map = L.map('tacticalMap', {
-      center: [state.config.target_lat, state.config.target_lng],
-      zoom: 18,
+      center: [20.5937, 78.9629],
+      zoom: 5,
       zoomControl: false,
       attributionControl: false,
     });
@@ -1265,7 +1262,9 @@
         ? `BOAT #${state.config.sailboat_number} • ${teamLabel}`
         : teamLabel;
 
-      if (!state.ring1Unlocked) {
+      const hasTarget = typeof state.config.target_lat === 'number' && typeof state.config.target_lng === 'number';
+
+      if (!hasTarget) {
         mapEl.classList.add('map-jammed-blur');
         staticEl.classList.remove('hidden');
       } else {
@@ -1273,8 +1272,8 @@
         staticEl.classList.add('hidden');
       }
 
-      // Compute GPS distance & bearing if userPos is available
-      if (state.userPos) {
+      // Compute GPS distance & bearing if userPos and registered target are available
+      if (state.userPos && hasTarget) {
         const geo = computeGeoTelemetry(
           state.userPos.lat,
           state.userPos.lng,
@@ -1317,51 +1316,29 @@
       const distLabel = state.distanceMeters !== null ? `${state.distanceMeters}M` : '--M';
       bannerBox.classList.remove('banner-pulse-slow', 'banner-pulse-med', 'banner-pulse-fast');
 
-      if (!state.ring1Unlocked) {
-        lcd.textContent = 'LOCKED-3';
-        b1.textContent = 'TRACKER JAMMED';
-        b2.textContent = '3 RINGS LOCKED';
-        bannerBox.style.backgroundColor = '#e86554';
-        b1.style.color = '#170705';
-        b2.style.color = '#170705';
-      } else if (!state.ring2Unlocked) {
-        lcd.textContent = `${distLabel} | ${radii[0]}M`;
-        b1.textContent = `RING 1 SHATTERED`;
-        b2.textContent = `${radii[0]}M PERIMETER ZONE`;
-        bannerBox.style.backgroundColor = '#e6a82e';
-        b1.style.color = '#1c1203';
-        b2.style.color = '#1c1203';
-      } else if (!state.ring3Unlocked) {
-        lcd.textContent = `${distLabel} | ${radii[1]}M`;
-        b1.textContent = 'RING 2 SHATTERED';
-        b2.textContent = `${radii[1]}M ZONE // BLE ARMED`;
+      if (!hasTarget) {
+        lcd.textContent = 'NO COORDS';
+        b1.textContent = 'LOCATION NOT REGISTERED';
+        b2.textContent = state.config.sailboat_number ? `SAILBOAT #${state.config.sailboat_number}` : 'ENTER BOAT # (1-5)';
         bannerBox.style.backgroundColor = '#e6a82e';
         b1.style.color = '#1c1203';
         b2.style.color = '#1c1203';
       } else {
-        const rssiTxt = activeRssi !== null ? `${activeRssi}dBm` : 'SCAN';
-        lcd.textContent = `${distLabel} ${rssiTxt}`;
-        b1.textContent = state.hotCold.label;
-        b2.textContent = state.hotCold.sub;
-        bannerBox.style.backgroundColor = state.hotCold.bannerBg;
-        b1.style.color = state.hotCold.bannerText;
-        b2.style.color = state.hotCold.bannerText;
-        if (state.hotCold.pulseClass) bannerBox.classList.add(state.hotCold.pulseClass);
+        lcd.textContent = `${distLabel} | 5M`;
+        b1.textContent = state.distanceMeters !== null && state.distanceMeters <= 5 ? 'WITHIN 5M ZONE' : 'TARGET LOCKED';
+        b2.textContent = `SAILBOAT #${state.config.sailboat_number || '?'} • ${distLabel}`;
+        bannerBox.style.backgroundColor = '#2cc96b';
+        b1.style.color = '#06170d';
+        b2.style.color = '#06170d';
       }
 
-      // Field Action Dock (Scan + Mark Found)
+      // Hide BLE scan dock completely (no BLE required)
       const dock = document.getElementById('fieldActionDock');
       const markHudBtn = document.getElementById('markRelicFoundBtn');
       const markDeckBtn = document.getElementById('btnFound');
-      const canFound = state.ring3Unlocked && (state.hotCold.canMarkFound || state.manualFoundOverride);
-
-      if (state.ring3Unlocked) {
-        dock.classList.remove('hidden');
-      } else {
-        dock.classList.add('hidden');
-      }
-      markHudBtn.disabled = !canFound;
-      markDeckBtn.disabled = !canFound;
+      dock.classList.add('hidden');
+      markHudBtn.disabled = !hasTarget;
+      markDeckBtn.disabled = !hasTarget;
 
       // Update 5-Stage Hot & Cold Thermometer Bar
       const hcColors = ['#60a5fa', '#2dd4bf', '#ffd059', '#f97316', '#66f29b'];
@@ -1465,38 +1442,26 @@
         }).addTo(entityLayer);
       }
 
-      // 'O' Tab: Progressive Shrinking Perimeter Zone (30m -> 15m -> 5m)
-      if (state.ost.O && state.ring1Unlocked) {
-        let activeRadius = radii[0];
-        let zoneColor = '#2cc96b';
-        let fillOp = 0.15;
-
-        if (state.ring3Unlocked) {
-          activeRadius = radii[2];
-          zoneColor = '#66f29b';
-          fillOp = 0.25;
-        } else if (state.ring2Unlocked) {
-          activeRadius = radii[1];
-          zoneColor = '#ffd059';
-          fillOp = 0.18;
-        }
+      // 'O' Tab: 5m Target Perimeter Zone (only if registered)
+      if (state.ost.O && hasTarget) {
+        const activeRadius = radii[2] || 5;
+        const zoneColor = '#66f29b';
 
         L.circle([state.config.target_lat, state.config.target_lng], {
           radius: activeRadius,
           color: zoneColor,
           weight: 2.5,
-          dashArray: state.ring3Unlocked ? null : '5,4',
           fillColor: zoneColor,
-          fillOpacity: fillOp,
+          fillOpacity: 0.25,
         }).addTo(zoneOverlayLayer);
 
         L.marker([state.config.target_lat, state.config.target_lng], {
-          icon: createPixelDivIcon(zoneColor, `${activeRadius}M ZONE`, state.ring3Unlocked),
+          icon: createPixelDivIcon(zoneColor, `${activeRadius}M ZONE`, true),
         }).addTo(zoneOverlayLayer);
       }
 
       // 'S' Tab: Directional Heading / Bearing Vector Line
-      if (state.ost.S && state.ring1Unlocked && state.userPos) {
+      if (state.ost.S && hasTarget && state.userPos) {
         L.polyline(
           [
             [state.userPos.lat, state.userPos.lng],
@@ -1730,96 +1695,13 @@
       );
     }
 
-    async function startPassiveTracking(device) {
-      if (state.bleDevice === device && state.bleConnected && state.bleSignalSource === 'LIVE_BLE') {
-        return true;
-      }
-      state.bleDevice = device;
-      state.bleConnected = true;
-      document.getElementById('btnBleScan').className =
-        'btn-pixel btn-emerald h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
-
-      if (typeof device.watchAdvertisements !== 'function') {
-        return false;
-      }
-
-      if (!device._doomAdvBound) {
-        device._doomAdvBound = true;
-        device.addEventListener('advertisementreceived', (event) => {
-          if (typeof event.rssi === 'number') {
-            pushRssiReading(event.rssi, 'LIVE_BLE');
-            refreshTrackerState();
-          }
-        });
-      }
-
-      // Streams live RSSI without establishing a GATT connection
-      await device.watchAdvertisements();
-      return true;
-    }
-
-    async function autoResumeTracking() {
-      if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') return;
-      try {
-        const devName = state.config.ble_device_name;
-        const permittedDevices = await navigator.bluetooth.getDevices();
-        const tag = permittedDevices.find(
-          (d) => d.name === devName || d.name?.startsWith('LATVERIA-RELIC')
-        );
-        if (tag) {
-          const ok = await startPassiveTracking(tag);
-          if (ok) {
-            showMapToast(`AUTO-RESUMED PASSIVE BLE: ${tag.name}`);
-            refreshTrackerState();
-          }
-        }
-      } catch (err) {
-        console.warn('autoResumeTracking:', err);
-      }
-    }
-
+    async function startPassiveTracking() { return false; }
+    async function autoResumeTracking() { return; }
     async function startBleRelicScan() {
-      if (!state.ring3Unlocked) {
-        showMapToast('UNLOCK LEVEL 3 (5M ZONE) FIRST');
-        sfx.reject();
-        return;
-      }
-      if (!navigator.bluetooth) {
-        showMapToast('WEB BLE UNSUPPORTED — USE SIM/DBG SLIDER');
-        sfx.reject();
-        return;
-      }
-
-      try {
-        const devName = state.config.ble_device_name;
-        const svcUuid = state.config.ble_service_uuid.toLowerCase();
-
-        showMapToast(`PAIRING PASSIVE BEACON ${devName}...`);
-        const device = await navigator.bluetooth.requestDevice({
-          filters: [{ name: devName }, { services: [svcUuid] }],
-          optionalServices: [svcUuid],
-        });
-
-        let advOk = false;
-        try {
-          advOk = await startPassiveTracking(device);
-        } catch (advErr) {
-          console.warn('watchAdvertisements blocked:', advErr);
-        }
-
-        if (advOk) {
-          showMapToast(`PASSIVE BLE LIVE: ${device.name || devName}`);
-          sfx.ringShatter();
-        } else {
-          document.getElementById('debugDrawer').classList.remove('hidden');
-          document.getElementById('btnSimDbg').className =
-            'btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight';
-          showMapToast('ENABLE chrome://flags/#enable-experimental-web-platform-features FOR LIVE RSSI');
-          sfx.reject();
-        }
-        refreshTrackerState();
-      } catch (err) {
-        showMapToast(err.name === 'NotFoundError' ? 'BLE SCAN CANCELLED' : `BLE: ${err.message}`);
+      if (state.config.sailboat_number) {
+        await loadTargetFromDb({ boat: state.config.sailboat_number });
+      } else {
+        openBoatPromptModal();
       }
     }
 
@@ -2185,19 +2067,23 @@
       const doSave = async (lat, lng) => {
         state.config.target_lat = lat;
         state.config.target_lng = lng;
+        if (state.config.sailboat_number) {
+          localStorage.setItem(
+            `doom_boat_coords_${state.config.sailboat_number}`,
+            JSON.stringify({ lat, lng })
+          );
+        }
         try {
           await fetch('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ target_lat: lat, target_lng: lng }),
           });
-          refreshTrackerState();
-          map.setView([lat, lng], 19);
-          sfx.ringShatter();
-          showMapToast(`TARGET SET HERE: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-        } catch (err) {
-          showMapToast(`CALIBRATE ERR: ${err.message}`);
-        }
+        } catch (err) {}
+        refreshTrackerState();
+        map.setView([lat, lng], 19);
+        sfx.ringShatter();
+        showMapToast(`TARGET SET HERE: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
       };
 
       if (state.userPos) {
@@ -2447,39 +2333,84 @@
       const qs = new URLSearchParams();
       if (team) qs.set('team', team);
       if (boat) qs.set('boat', String(boat));
+      if (boat) {
+        state.config.sailboat_number = boat;
+        state.config.team_id = `BOAT-${String(boat).padStart(2, '0')}`;
+        localStorage.setItem('doom_boat_number', String(boat));
+      }
+      state.config.target_lat = null;
+      state.config.target_lng = null;
+
       try {
         const res = await fetch(`/api/team-target?${qs.toString()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-
-        state.config.sailboat_number = data.sailboat_number;
-        state.config.target_lat = data.target_lat;
-        state.config.target_lng = data.target_lng;
-        if (data.ble_device_name) state.config.ble_device_name = data.ble_device_name;
-        if (data.ble_service_uuid) state.config.ble_service_uuid = data.ble_service_uuid;
-        if (data.team_code) state.config.team_id = data.team_code;
-
-        localStorage.setItem(
-          'doom_target_coords',
-          JSON.stringify({
-            lat: data.target_lat,
-            lng: data.target_lng,
-            sailboat_number: data.sailboat_number,
-            team_id: state.config.team_id,
-            ble_device_name: state.config.ble_device_name,
-            ble_service_uuid: state.config.ble_service_uuid,
-          })
-        );
-
-        refreshTrackerState();
-        map.setView([state.config.target_lat, state.config.target_lng], 18);
-        sfx.ringShatter();
-        showMapToast(`SAILBOAT #${data.sailboat_number} TARGET LOADED (${data.team_code || 'DB'})`);
-        return true;
+        if (res.ok) {
+          const data = await res.json();
+          if (data.sailboat_number) {
+            state.config.sailboat_number = data.sailboat_number;
+            localStorage.setItem('doom_boat_number', String(data.sailboat_number));
+          }
+          if (data.team_code) state.config.team_id = data.team_code;
+          if (data.registered !== false && typeof data.target_lat === 'number' && typeof data.target_lng === 'number') {
+            state.config.target_lat = data.target_lat;
+            state.config.target_lng = data.target_lng;
+            localStorage.setItem(
+              `doom_boat_coords_${state.config.sailboat_number}`,
+              JSON.stringify({ lat: data.target_lat, lng: data.target_lng })
+            );
+            refreshTrackerState();
+            map.setView([data.target_lat, data.target_lng], 18);
+            sfx.ringShatter();
+            showMapToast(`SAILBOAT #${state.config.sailboat_number} TARGET LOADED`);
+            return true;
+          }
+        }
       } catch (err) {
-        showMapToast(`DB TARGET ERR: ${err.message}`);
-        return false;
+        console.warn('Target fetch skipped:', err);
       }
+
+      // Check per-boat cached coords ONLY (never a global default house location)
+      if (state.config.sailboat_number) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(`doom_boat_coords_${state.config.sailboat_number}`) || 'null');
+          if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
+            state.config.target_lat = saved.lat;
+            state.config.target_lng = saved.lng;
+            refreshTrackerState();
+            map.setView([saved.lat, saved.lng], 18);
+            showMapToast(`SAILBOAT #${state.config.sailboat_number} CACHED TARGET`);
+            return true;
+          }
+        } catch (e) {}
+      }
+
+      refreshTrackerState();
+      showMapToast(`SAILBOAT #${state.config.sailboat_number || '?'}: LOCATION NOT REGISTERED`);
+      return false;
+    }
+
+    function openBoatPromptModal() {
+      openTerminal(
+        'ENTER SAILBOAT NUMBER',
+        `
+        <div class="space-y-3 text-center">
+          <div class="text-[#ffd059] text-[8.5px]">NO LOCKS • NO BLE REQUIRED</div>
+          <p class="text-[#cbd5d0] text-[8px] leading-relaxed">
+            ENTER YOUR ASSIGNED SAILBOAT NUMBER (1–5) TO TRACK YOUR RELIC ZONE.
+          </p>
+          <form id="boatSelectForm" class="space-y-2.5">
+            <input id="boatSelectInput" type="number" min="1" max="5" value="${state.config.sailboat_number || ''}" placeholder="1 - 5" class="w-full bg-[#040c08] border-2 border-[#2cc96b] px-3 py-2 text-center text-[11px] text-[#66f29b]" required />
+            <button type="submit" class="btn-pixel btn-emerald w-full py-2 text-[9px] font-bold">START TRACKING</button>
+          </form>
+        </div>
+        `
+      );
+      document.getElementById('boatSelectForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const b = parseInt(document.getElementById('boatSelectInput').value, 10);
+        if (!b || b < 1 || b > 5) return;
+        modal.classList.add('hidden');
+        await loadTargetFromDb({ boat: b });
+      });
     }
 
     function parseQrText(rawText) {
@@ -2577,7 +2508,7 @@
       }
     }
 
-    document.getElementById('scanQrBtn').addEventListener('click', openQrScanner);
+    document.getElementById('scanQrBtn').addEventListener('click', openBoatPromptModal);
     document.getElementById('closeQrModalBtn').addEventListener('click', () => {
       sfx.click();
       stopQrScanner();
@@ -2591,50 +2522,24 @@
     });
 
     async function boot() {
-      let loadedFromServer = false;
-      try {
-        const res = await fetch('/api/config');
-        if (res.ok) {
-          state.config = await res.json();
-          loadedFromServer = true;
-        }
-      } catch (e) {
-        console.warn('Using static/Vercel fallback config:', e);
-      }
-
-      if (!loadedFromServer) {
-        try {
-          const saved = JSON.parse(localStorage.getItem('doom_target_coords') || 'null');
-          if (saved && typeof saved.lat === 'number' && typeof saved.lng === 'number') {
-            state.config.target_lat = saved.lat;
-            state.config.target_lng = saved.lng;
-            if (saved.sailboat_number) state.config.sailboat_number = saved.sailboat_number;
-            if (saved.team_id) state.config.team_id = saved.team_id;
-            if (saved.ble_device_name) state.config.ble_device_name = saved.ble_device_name;
-            if (saved.ble_service_uuid) state.config.ble_service_uuid = saved.ble_service_uuid;
-          }
-        } catch (e) {}
-      }
-
-      // If opened from a Lab Portal QR code (?team=...&boat=...), load live Sailboat target from DB
-      const params = new URLSearchParams(window.location.search);
-      const qTeam = params.get('team');
-      const qBoat = params.get('boat');
-      if (qTeam || qBoat) {
-        await loadTargetFromDb({
-          team: qTeam,
-          boat: qBoat ? parseInt(qBoat, 10) : null,
-        });
-      }
-
-      map.setView([state.config.target_lat, state.config.target_lng], 18);
-
       resizeRadar();
-      refreshTrackerState();
       renderDoomWebRadar();
       startLiveGpsWatch();
       startCompassWatch();
-      autoResumeTracking();
+
+      const params = new URLSearchParams(window.location.search);
+      const qTeam = params.get('team');
+      const qBoat = params.get('boat') ? parseInt(params.get('boat'), 10) : null;
+      const savedBoat = parseInt(localStorage.getItem('doom_boat_number') || '', 10);
+
+      if (qTeam || qBoat) {
+        await loadTargetFromDb({ team: qTeam, boat: qBoat });
+      } else if (savedBoat >= 1 && savedBoat <= 5) {
+        await loadTargetFromDb({ boat: savedBoat });
+      } else {
+        refreshTrackerState();
+        openBoatPromptModal();
+      }
       setTimeout(() => map.invalidateSize(), 200);
     }
 

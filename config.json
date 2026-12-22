@@ -1,17 +1,13 @@
 {
-  "team_id": "LATVERIA-01",
-  "target_lat": 13.0823927,
-  "target_lng": 80.1941707,
+  "team_id": "UNREGISTERED",
+  "target_lat": null,
+  "target_lng": null,
   "zone_radii_meters": [
     30,
     15,
     5
   ],
-  "ble_device_name": "LATVERIA-RELIC-01",
-  "ble_service_uuid": "4fafc201-1fb5-459e-8fcc-c5c9c331914b",
-  "level_codes": {
-    "level1": "1",
-    "level2": "2",
-    "level3": "3"
-  }
+  "ble_device_name": "",
+  "ble_service_uuid": "",
+  "level_codes": {}
 }
