@@ -123,17 +123,22 @@
       box-shadow: inset 2px 2px 0px #687d73, inset -2px -2px 0px #27302c;
     }
 
-    /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter (oversized so rotation never shows gaps) */
-    #tacticalMap {
+    /* Outer rotatable wrapper so Leaflet's .leaflet-container never conflicts with CSS rotation */
+    #mapRotateWrapper {
       position: absolute;
       width: 160%;
       height: 160%;
       left: -30%;
       top: -30%;
-      background: #071712;
-      z-index: 1;
       transform-origin: 50% 50%;
-      transition: transform 110ms linear;
+      transition: transform 100ms linear;
+      z-index: 1;
+    }
+    /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter */
+    #tacticalMap {
+      width: 100%;
+      height: 100%;
+      background: #071712;
     }
     .tactical-tiles .leaflet-tile-pane {
       filter: invert(92%) hue-rotate(105deg) saturate(185%) brightness(78%) contrast(125%);
@@ -333,8 +338,10 @@
     <!-- =================================================================== -->
     <div class="recessed-bezel relative w-full h-[375px] sm:h-[420px] rounded-sm overflow-hidden">
 
-      <!-- Leaflet Live Tactical Map -->
-      <div id="tacticalMap" class="tactical-tiles map-jammed-blur transition-all duration-300"></div>
+      <!-- Rotatable Leaflet Live Tactical Map Wrapper -->
+      <div id="mapRotateWrapper">
+        <div id="tacticalMap" class="tactical-tiles map-jammed-blur transition-all duration-300"></div>
+      </div>
 
       <!-- Jammed Static Interference Layer (Active until Ring 1 shatters) -->
       <div id="jammedStaticOverlay" class="jammed-static absolute inset-0 z-[5]"></div>
@@ -1919,9 +1926,9 @@
       }
 
       state.headingDeg = phoneHeading;
-      const mapEl = document.getElementById('tacticalMap');
-      if (mapEl) {
-        mapEl.style.transform = state.rotateMap ? `rotate(${-phoneHeading.toFixed(1)}deg)` : 'rotate(0deg)';
+      const rotWrap = document.getElementById('mapRotateWrapper');
+      if (rotWrap) {
+        rotWrap.style.transform = state.rotateMap ? `rotate(${-phoneHeading.toFixed(1)}deg)` : 'rotate(0deg)';
       }
       const arrowEl = document.getElementById('userHeadingArrow');
       if (arrowEl) {
@@ -1982,7 +1989,6 @@
 
     function handleAbsoluteOrientation(event) {
       if (event.alpha === null || event.alpha === undefined) return;
-      if (event.type === 'deviceorientation' && event.absolute !== true) return;
       hasAbsoluteEvent = true;
       const rawHeading = (360 - event.alpha + getScreenAngle() + 360) % 360;
       const firstFix = !state.hasCompass;
@@ -1998,8 +2004,8 @@
         updateUserHeading(rawHeading, firstFix);
         return;
       }
-      // Do NOT overwrite magnetic North with non-absolute relative gyro events
-      if (hasAbsoluteEvent || event.absolute !== true) return;
+      // Only skip fallback if deviceorientationabsolute is actively providing headings
+      if (hasAbsoluteEvent) return;
       if (event.alpha === null || event.alpha === undefined) return;
       const rawHeading = (360 - event.alpha + getScreenAngle() + 360) % 360;
       const firstFix = !state.hasCompass;
@@ -2025,8 +2031,9 @@
       }
     }
 
-    // Ensure orientation sensors also activate on first tap if browser blocks pre-gesture events
-    document.addEventListener('pointerdown', () => startCompassWatch(), { once: true });
+    // Use click/touchend (required by iOS Safari) and retry until compassStarted is true
+    document.addEventListener('click', () => { if (!compassStarted) startCompassWatch(); });
+    document.addEventListener('touchend', () => { if (!compassStarted) startCompassWatch(); });
 
     document.getElementById('btnCenter').addEventListener('click', () => {
       sfx.click();
