@@ -92,14 +92,30 @@
     <!-- CALIBRATOR DASHBOARD -->
     <div id="adminDashboard" class="hidden space-y-3">
       <!-- Live Phone GPS Status -->
-      <div class="bg-[#07140d] border-[3px] border-[#080b09] p-3 rounded flex items-center justify-between gap-2">
-        <div class="space-y-1">
-          <div class="text-[7.5px] text-[#ffd059]">YOUR LIVE PHONE GPS</div>
-          <div id="liveGpsCoords" class="text-[8.5px] text-[#66f29b]">ACQUIRING SATELLITES...</div>
+      <div class="bg-[#07140d] border-[3px] border-[#080b09] p-3 rounded space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="space-y-1 min-w-0">
+            <div class="text-[7.5px] text-[#ffd059] flex items-center gap-1.5">
+              <span id="liveGpsDot" class="inline-block w-2 h-2 rounded-full bg-[#ffd059]"></span>
+              <span>YOUR LIVE PHONE GPS</span>
+            </div>
+            <div id="liveGpsCoords" class="text-[8.5px] text-[#66f29b] break-all">ACQUIRING SATELLITES...</div>
+            <div id="liveGpsMeta" class="text-[6.5px] text-[#94a3b8]">Waiting for first fix...</div>
+          </div>
+          <div class="flex flex-col items-end gap-1.5 shrink-0">
+            <span id="liveGpsAcc" class="px-2 py-1 bg-[#0f4726] border-2 border-[#080b09] text-[7.5px] text-[#ffd059]">
+              WAIT
+            </span>
+            <button
+              type="button"
+              onclick="forceRefreshGps()"
+              class="btn-pixel btn-gold px-2 py-1 text-[6.5px] font-bold"
+            >
+              REFRESH
+            </button>
+          </div>
         </div>
-        <span id="liveGpsAcc" class="px-2 py-1 bg-[#0f4726] border-2 border-[#080b09] text-[7.5px] text-[#ffd059]">
-          WAIT
-        </span>
+        <div id="liveGpsWarn" class="hidden text-[6.5px] text-[#f26357]"></div>
       </div>
 
       <div id="adminToast" class="hidden bg-[#040c08] border-2 border-[#ffd059] px-3 py-2 text-[8px] text-[#ffd059] text-center"></div>
@@ -113,7 +129,18 @@
     let adminToken = localStorage.getItem('doom_tracker_admin_token') || '';
     let livePos = null;
     let gpsWatchId = null;
-    let gpsPollTimer = null;
+    let gpsWatchdogTimer = null;
+    let gpsFixCount = 0;
+    let boatsCache = [];
+
+    function haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = (d) => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+    }
 
     function showToast(msg, isError = false) {
       const el = document.getElementById('adminToast');
@@ -125,14 +152,52 @@
       el._t = setTimeout(() => el.classList.add('hidden'), 3500);
     }
 
+    function updateLiveMetaUI() {
+      const meta = document.getElementById('liveGpsMeta');
+      if (!meta || !livePos) return;
+      const ageSec = Math.max(0, Math.round((Date.now() - livePos.ts) / 1000));
+      meta.textContent = `FIX #${gpsFixCount} • ${ageSec}s AGO • MOVING? WALK TO SPOT`;
+      const dot = document.getElementById('liveGpsDot');
+      if (dot) dot.style.backgroundColor = ageSec <= 6 ? '#66f29b' : '#ffd059';
+
+      // Update live distance badge on each boat card without overwriting user inputs
+      boatsCache.forEach((b) => {
+        const el = document.getElementById(`dist_${b.sailboat_number}`);
+        if (!el) return;
+        if (typeof b.target_lat === 'number' && typeof b.target_lng === 'number') {
+          const d = haversineMeters(livePos.lat, livePos.lng, b.target_lat, b.target_lng);
+          el.textContent = `SAVED IS ${d}M FROM YOU`;
+          el.style.color = d <= 6 ? '#66f29b' : '#ffd059';
+        } else {
+          el.textContent = 'NOT REGISTERED YET';
+          el.style.color = '#94a3b8';
+        }
+      });
+    }
+
     function applyLiveFix(pos) {
       const acc = Math.round(pos.coords.accuracy || 0);
+      gpsFixCount++;
       livePos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc, ts: Date.now() };
       document.getElementById('liveGpsCoords').textContent =
         `${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)}`;
       const accEl = document.getElementById('liveGpsAcc');
       accEl.textContent = `±${acc}M`;
       accEl.style.color = acc <= 12 ? '#66f29b' : '#ffd059';
+      const warn = document.getElementById('liveGpsWarn');
+      if (warn) warn.classList.add('hidden');
+      updateLiveMetaUI();
+    }
+
+    function showGpsWarning(msg) {
+      const warn = document.getElementById('liveGpsWarn');
+      if (warn) {
+        warn.textContent = `GPS: ${msg}`;
+        warn.classList.remove('hidden');
+      }
+      if (!livePos) {
+        document.getElementById('liveGpsCoords').textContent = `GPS ERR: ${msg}`;
+      }
     }
 
     function startGps() {
@@ -141,24 +206,45 @@
         return;
       }
       if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
-      if (gpsPollTimer !== null) clearInterval(gpsPollTimer);
+      if (gpsWatchdogTimer !== null) clearInterval(gpsWatchdogTimer);
 
-      const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 };
+      const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 };
       gpsWatchId = navigator.geolocation.watchPosition(
         applyLiveFix,
-        (err) => {
-          document.getElementById('liveGpsCoords').textContent = `GPS ERR: ${err.message}`;
-        },
+        (err) => showGpsWarning(err.message),
         opts
       );
-      // Force periodic fresh high-accuracy fix so coordinates never stay stale at initial open location
-      gpsPollTimer = setInterval(() => {
-        navigator.geolocation.getCurrentPosition(applyLiveFix, () => {}, opts);
-      }, 2000);
+
+      // Update freshness counter every second; gently restart watch ONLY if stalled >12s
+      gpsWatchdogTimer = setInterval(() => {
+        updateLiveMetaUI();
+        if (!livePos || Date.now() - livePos.ts > 12000) {
+          if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+          gpsWatchId = navigator.geolocation.watchPosition(
+            applyLiveFix,
+            (err) => showGpsWarning(err.message),
+            opts
+          );
+        }
+      }, 1000);
     }
+
+    window.forceRefreshGps = function () {
+      if (!('geolocation' in navigator)) return;
+      showToast('REQUESTING FRESH GPS FIX...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          applyLiveFix(pos);
+          showToast(`GPS UPDATED (±${Math.round(pos.coords.accuracy || 0)}M)`);
+        },
+        (err) => showToast(`GPS ERR: ${err.message}`, true),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    };
 
     async function loadSailboats() {
       const res = await fetch('/api/admin/sailboats', {
+        cache: 'no-store',
         headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
       });
       if (res.status === 401) {
@@ -167,9 +253,11 @@
         return false;
       }
       const data = await res.json();
+      boatsCache = data.sailboats || [];
       document.getElementById('loginForm').classList.add('hidden');
       document.getElementById('adminDashboard').classList.remove('hidden');
-      renderSailboats(data.sailboats || []);
+      renderSailboats(boatsCache);
+      updateLiveMetaUI();
       return true;
     }
 
@@ -187,6 +275,7 @@
                 <div>
                   <div class="text-[9.5px] text-[#66f29b] font-bold">SAILBOAT #${n}</div>
                   <div class="text-[7px] text-[#ffd059] mt-0.5">${teamTxt}</div>
+                  <div id="dist_${n}" class="text-[6.5px] text-[#94a3b8] mt-0.5">CHECKING DISTANCE...</div>
                 </div>
                 <a href="/?boat=${n}" target="_blank" class="btn-pixel btn-gold px-2 py-1 text-[7px] font-bold">
                   TEST
@@ -274,7 +363,7 @@
         showToast('GEOLOCATION NOT SUPPORTED', true);
         return;
       }
-      showToast(`LOCKING FRESH GPS FOR BOAT #${n}...`);
+      showToast(`WAITING FOR FRESH GPS FIX FOR BOAT #${n}...`);
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           applyLiveFix(pos);
@@ -283,15 +372,15 @@
           await saveBoat(n, pos.coords.latitude, pos.coords.longitude);
         },
         async (err) => {
-          if (livePos && Date.now() - (livePos.ts || 0) < 15000) {
+          if (livePos && Date.now() - (livePos.ts || 0) < 4000) {
             document.getElementById(`lat_${n}`).value = livePos.lat;
             document.getElementById(`lng_${n}`).value = livePos.lng;
             await saveBoat(n, livePos.lat, livePos.lng);
           } else {
-            showToast(`GPS ERROR: ${err.message}`, true);
+            showToast(`GPS TIMEOUT: ${err.message}. TAP REFRESH & RETRY.`, true);
           }
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
       );
     };
 
