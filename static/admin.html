@@ -363,25 +363,50 @@
         showToast('GEOLOCATION NOT SUPPORTED', true);
         return;
       }
-      showToast(`WAITING FOR FRESH GPS FIX FOR BOAT #${n}...`);
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
+      showToast(`SAMPLING ACCURATE GPS FOR BOAT #${n} (UP TO 3S)...`);
+      // Sample fixes for up to 3s and keep the MOST ACCURATE fix (stops early if <= 10m)
+      let best = null;
+      let finished = false;
+      let sampleWatch = null;
+      let sampleTimer = null;
+
+      const commitBest = async () => {
+        if (finished) return;
+        finished = true;
+        if (sampleWatch !== null) navigator.geolocation.clearWatch(sampleWatch);
+        if (sampleTimer !== null) clearTimeout(sampleTimer);
+
+        if (!best && livePos && Date.now() - (livePos.ts || 0) < 6000) {
+          best = livePos;
+        }
+        if (!best) {
+          showToast('NO FRESH GPS FIX YET — STEP OUTDOORS & TAP REFRESH', true);
+          return;
+        }
+        document.getElementById(`lat_${n}`).value = best.lat;
+        document.getElementById(`lng_${n}`).value = best.lng;
+        if (best.acc > 20) {
+          showToast(`WARNING: LOW ACCURACY (±${best.acc}M) — SAVING ANYWAY`, true);
+        }
+        await saveBoat(n, best.lat, best.lng);
+      };
+
+      sampleWatch = navigator.geolocation.watchPosition(
+        (pos) => {
           applyLiveFix(pos);
-          document.getElementById(`lat_${n}`).value = pos.coords.latitude;
-          document.getElementById(`lng_${n}`).value = pos.coords.longitude;
-          await saveBoat(n, pos.coords.latitude, pos.coords.longitude);
+          const fix = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            acc: Math.round(pos.coords.accuracy || 999),
+            ts: Date.now(),
+          };
+          if (!best || fix.acc < best.acc) best = fix;
+          if (best.acc <= 10) commitBest();
         },
-        async (err) => {
-          if (livePos && Date.now() - (livePos.ts || 0) < 4000) {
-            document.getElementById(`lat_${n}`).value = livePos.lat;
-            document.getElementById(`lng_${n}`).value = livePos.lng;
-            await saveBoat(n, livePos.lat, livePos.lng);
-          } else {
-            showToast(`GPS TIMEOUT: ${err.message}. TAP REFRESH & RETRY.`, true);
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
+      sampleTimer = setTimeout(commitBest, 3500);
     };
 
     window.saveBoat = saveBoat;

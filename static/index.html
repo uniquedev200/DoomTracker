@@ -378,6 +378,9 @@
           <div id="telemetrySubHud" class="text-[7.5px] text-[#66f29b]/90">
             DIST: ---M | BRG: ---°
           </div>
+          <div id="headingLiveHud" class="text-[6.5px] text-[#ffd059]/90">
+            HDG: ---° (WAIT)
+          </div>
         </div>
       </div>
 
@@ -1900,7 +1903,15 @@
     function updateCompassDiagUI() {
       const badge = document.getElementById('compassSourceBadge');
       const line = document.getElementById('compassDiagLine');
+      const mini = document.getElementById('headingLiveHud');
       if (badge) badge.textContent = `SRC: ${state.compassSource}`;
+      if (mini) {
+        mini.textContent = `HDG: ${Math.round(state.headingDeg)}° (${state.compassSource})`;
+        mini.style.color =
+          state.compassSource === 'ABS' || state.compassSource === 'IOS'
+            ? '#66f29b'
+            : '#ffd059';
+      }
       if (line) {
         const relStr =
           state.bearingDeg !== null
@@ -2005,12 +2016,12 @@
       const cG = Math.cos(g), sG = Math.sin(g);
 
       let east, north;
-      if (Math.abs(event.beta || 0) >= 55) {
-        // Upright phone: project back-camera axis (-Z) onto horizontal (East, North) plane
+      if (Math.abs(event.beta || 0) >= 80) {
+        // Nearly vertical camera-style pose: project back-camera axis (-Z) onto horizontal (East, North)
         east = -cA * sG - sA * sB * cG;
         north = -sA * sG + cA * sB * cG;
       } else {
-        // Flat / angled viewing: project top edge (+Y) onto horizontal (East, North) plane
+        // Flat to angled map reading (0-80°): project top edge (+Y) smoothly without gamma roll jumps
         east = -sA * cB;
         north = cA * cB;
       }
@@ -2075,12 +2086,17 @@
         }
       } else {
         compassStarted = true;
-        window.addEventListener('deviceorientationabsolute', handleAbsoluteOrientation, true);
+        const supportsAbs = 'ondeviceorientationabsolute' in window;
+        if (supportsAbs) {
+          window.addEventListener('deviceorientationabsolute', handleAbsoluteOrientation, true);
+          // Only fall back to relative gyro if no absolute event arrives within 1.5s
+          compassFallbackTimer = setTimeout(() => {
+            if (!hasAbsoluteEvent) allowRelativeFallback = true;
+          }, 1500);
+        } else {
+          allowRelativeFallback = true;
+        }
         window.addEventListener('deviceorientation', handleOrientationFallback, true);
-        // Only enable relative gyro fallback if no absolute compass event arrives within 1.5s
-        compassFallbackTimer = setTimeout(() => {
-          if (!hasAbsoluteEvent) allowRelativeFallback = true;
-        }, 1500);
       }
     }
 
