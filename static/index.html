@@ -126,12 +126,13 @@
     /* Outer rotatable wrapper so Leaflet's .leaflet-container never conflicts with CSS rotation */
     #mapRotateWrapper {
       position: absolute;
-      width: 160%;
-      height: 160%;
-      left: -30%;
-      top: -30%;
+      width: 170%;
+      height: 170%;
+      left: -35%;
+      top: -35%;
       transform-origin: 50% 50%;
-      transition: transform 100ms linear;
+      will-change: transform;
+      transform: translateZ(0) rotate(0deg);
       z-index: 1;
     }
     /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter */
@@ -139,6 +140,7 @@
       width: 100%;
       height: 100%;
       background: #071712;
+      transition: filter 0.3s ease;
     }
     .tactical-tiles .leaflet-tile-pane {
       filter: invert(92%) hue-rotate(105deg) saturate(185%) brightness(78%) contrast(125%);
@@ -262,9 +264,9 @@
     <!-- Top Bezel Event Clock, GPS Badge, Quick Calibrate & Audio Pill -->
     <div class="flex items-center justify-between pr-16 mb-1.5 px-1">
       <div class="flex items-center gap-1">
-        <span id="gpsStatusPill" class="px-1.5 py-0.5 bg-[#0f4726] border-2 border-[#080b09] text-[7px] text-[#ffd059]">
+        <button id="gpsStatusPill" type="button" title="Tap to force fresh GPS fix" class="px-1.5 py-0.5 bg-[#0f4726] border-2 border-[#080b09] text-[7px] text-[#ffd059] cursor-pointer">
           GPS:WAIT
-        </span>
+        </button>
         <button id="scanQrBtn" type="button" title="Select Sailboat Number (1-5)" class="px-1.5 py-0.5 bg-[#2cc96b] border-2 border-[#080b09] text-[7px] text-[#06170d] font-bold cursor-pointer">
           BOAT #
         </button>
@@ -340,7 +342,7 @@
 
       <!-- Rotatable Leaflet Live Tactical Map Wrapper -->
       <div id="mapRotateWrapper">
-        <div id="tacticalMap" class="tactical-tiles map-jammed-blur transition-all duration-300"></div>
+        <div id="tacticalMap" class="tactical-tiles map-jammed-blur"></div>
       </div>
 
       <!-- Jammed Static Interference Layer (Active until Ring 1 shatters) -->
@@ -381,6 +383,13 @@
           <div id="headingLiveHud" class="text-[6.5px] text-[#ffd059]/90">
             HDG: ---° (WAIT)
           </div>
+          <button
+            id="enableCompassBtn"
+            type="button"
+            class="pointer-events-auto mt-0.5 px-1.5 py-0.5 bg-[#e6a82e] border border-[#080b09] text-[6px] text-[#1c1203] font-bold cursor-pointer banner-pulse-med"
+          >
+            TAP: ENABLE COMPASS
+          </button>
         </div>
       </div>
 
@@ -438,7 +447,7 @@
       <!-- PERSPECTIVE-LOCKED TARGET GUIDANCE ARROW (EGOCENTRIC: UP = STRAIGHT AHEAD) -->
       <div id="perspectiveGuideBar" class="hidden absolute top-[156px] sm:top-[168px] left-1/2 -translate-x-1/2 z-20 pointer-events-none flex items-center gap-2 bg-[#071712]/92 border-2 border-[#66f29b] rounded-md px-2.5 py-1 shadow-[3px_3px_0_#080b09]">
         <div class="w-7 h-7 rounded-full bg-[#040c08] border border-[#2cc96b] flex items-center justify-center shrink-0">
-          <svg id="perspectiveArrowSvg" viewBox="0 0 24 24" class="w-5 h-5" style="transform: rotate(0deg);">
+          <svg id="perspectiveArrowSvg" viewBox="0 0 24 24" class="w-5 h-5" style="transform: rotate(0deg); will-change: transform;">
             <polygon points="12,2 20,18 12,14 4,18" fill="#ffd059" stroke="#080b09" stroke-width="1.5"/>
           </svg>
         </div>
@@ -692,6 +701,9 @@
           <button type="button" data-compass-offset="180" class="btn-pixel btn-steel py-1 text-[7px] font-bold">180°</button>
         </div>
         <input id="compassOffsetSlider" type="range" min="-180" max="180" value="0" class="w-full" />
+        <button id="alignFaceTargetBtn" type="button" class="btn-pixel btn-emerald w-full py-1.5 text-[7px] font-bold">
+          FACE TARGET → ZERO OFFSET
+        </button>
       </div>
       <div class="hidden">
         <span id="simRssiValueLabel">-80 dBm</span>
@@ -1543,46 +1555,47 @@
           const rawLat = pos.coords.latitude;
           const rawLng = pos.coords.longitude;
 
-          // Only reject extreme outlier spikes (>45m) once we have an initial fix
-          if (state.userPos && acc > 45) {
+          // Reject coarse spikes (>35m) once we have a solid fix (<=15m)
+          if (state.userPos && state.userPos.accuracy <= 15 && acc > 35) {
+            pill.textContent = `GPS:±${state.userPos.accuracy}M*`;
+            pill.style.color = '#ffd059';
+            return;
+          }
+          // Reject extreme outlier spikes (>60m) once we have any initial fix
+          if (state.userPos && acc > 60) {
             pill.textContent = `GPS:±${acc}M*`;
             pill.style.color = '#ffd059';
             return;
           }
 
-          if (!state.userPos || acc <= 10) {
-            // Direct snap outdoors when accuracy is <=10m for zero lag
+          if (!state.userPos || acc <= 8) {
+            // Direct snap outdoors when accuracy is <=8m for zero lag
             state.userPos = { lat: rawLat, lng: rawLng, accuracy: acc };
           } else {
-            const alpha = acc <= 20 ? 0.85 : 0.6;
+            // Accuracy-weighted blend (1 / acc^2) favors tighter satellite fixes
+            const wNew = 1 / Math.max(1, acc * acc);
+            const wOld = 1 / Math.max(1, state.userPos.accuracy * state.userPos.accuracy);
+            const alpha = Math.max(0.2, Math.min(0.9, (wNew / (wNew + wOld)) * 1.15));
+            const blendedAcc = acc < state.userPos.accuracy ? acc : Math.round(alpha * acc + (1 - alpha) * state.userPos.accuracy);
             state.userPos = {
               lat: alpha * rawLat + (1 - alpha) * state.userPos.lat,
               lng: alpha * rawLng + (1 - alpha) * state.userPos.lng,
-              accuracy: acc,
+              accuracy: blendedAcc,
             };
           }
 
-          // Gentle GPS-course auto-calibration only when walking steadily with clear sky fix
+          // Only use GPS course heading as a fallback when no hardware compass is active.
+          // Never silently mutate compassOffsetDeg when ABS/IOS compass is active (noisy turns cause 90° drift!).
           if (
+            !state.hasCompass &&
             typeof pos.coords.heading === 'number' &&
             !Number.isNaN(pos.coords.heading) &&
             typeof pos.coords.speed === 'number' &&
-            pos.coords.speed >= 1.2 &&
-            acc <= 12
+            pos.coords.speed >= 1.0 &&
+            acc <= 15
           ) {
-            if (!state.hasCompass || state.compassSource === 'REL') {
-              state.compassSource = 'GPS';
-              updateUserHeading(pos.coords.heading, !state.hasCompass);
-            } else if (!state.manualCompassOverride) {
-              let desiredOffset = ((pos.coords.heading - state.rawHeadingDeg) % 360 + 540) % 360 - 180;
-              let diffOff = ((desiredOffset - state.compassOffsetDeg) % 360 + 540) % 360 - 180;
-              // Apply small damped correction only when moving straight consistently
-              state.compassOffsetDeg = Math.round(state.compassOffsetDeg + diffOff * 0.12);
-              const lbl = document.getElementById('compassOffsetLabel');
-              const sld = document.getElementById('compassOffsetSlider');
-              if (lbl) lbl.textContent = `${state.compassOffsetDeg}° (AUTO)`;
-              if (sld) sld.value = state.compassOffsetDeg;
-            }
+            state.compassSource = 'GPS';
+            updateUserHeading(pos.coords.heading, true);
           }
 
           pill.textContent = `GPS:±${state.userPos.accuracy}M`;
@@ -1899,14 +1912,23 @@
     let smoothCos = 1;
     let phoneHeading = 0; // 0 = North, 90 = East, 180 = South, 270 = West
     let unwrappedMapAngle = 0;
+    let lastOrientBeta = null;
+    let lastOrientGamma = null;
 
     function updateCompassDiagUI() {
       const badge = document.getElementById('compassSourceBadge');
       const line = document.getElementById('compassDiagLine');
       const mini = document.getElementById('headingLiveHud');
+      const enableBtn = document.getElementById('enableCompassBtn');
+      const hdgKnown = state.hasCompass || state.compassSource === 'GPS';
+      if (enableBtn) {
+        enableBtn.classList.toggle('hidden', state.hasCompass);
+      }
       if (badge) badge.textContent = `SRC: ${state.compassSource}`;
       if (mini) {
-        mini.textContent = `HDG: ${Math.round(state.headingDeg)}° (${state.compassSource})`;
+        mini.textContent = hdgKnown
+          ? `HDG: ${Math.round(state.headingDeg)}° (${state.compassSource})`
+          : `HDG: ---° (${state.compassSource})`;
         mini.style.color =
           state.compassSource === 'ABS' || state.compassSource === 'IOS'
             ? '#66f29b'
@@ -1914,10 +1936,12 @@
       }
       if (line) {
         const relStr =
-          state.bearingDeg !== null
+          hdgKnown && state.bearingDeg !== null
             ? `${Math.round(((state.bearingDeg - state.headingDeg + 540) % 360) - 180)}°`
             : '--°';
-        line.textContent = `RAW: ${Math.round(state.rawHeadingDeg)}° | OFF: ${state.compassOffsetDeg}° | HDG: ${Math.round(state.headingDeg)}° | BRG: ${state.bearingDeg ?? '--'}° | REL: ${relStr}`;
+        const bStr = lastOrientBeta !== null ? `${Math.round(lastOrientBeta)}°` : '--';
+        const gStr = lastOrientGamma !== null ? `${Math.round(lastOrientGamma)}°` : '--';
+        line.textContent = `RAW:${Math.round(state.rawHeadingDeg)}° OFF:${state.compassOffsetDeg}° HDG:${hdgKnown ? Math.round(state.headingDeg) : '--'}° BRG:${state.bearingDeg ?? '--'}° REL:${relStr} B:${bStr} G:${gStr} S:${getScreenAngle()}°`;
       }
     }
 
@@ -1934,12 +1958,12 @@
       } else {
         // Low-pass filter using sin/cos so crossing North never whips 360°
         const rad = (adjusted * Math.PI) / 180;
-        const alpha = 0.25;
+        const alpha = 0.28;
         smoothSin = smoothSin * (1 - alpha) + Math.sin(rad) * alpha;
         smoothCos = smoothCos * (1 - alpha) + Math.cos(rad) * alpha;
         phoneHeading = ((Math.atan2(smoothSin, smoothCos) * 180) / Math.PI + 360) % 360;
 
-        // Shortest-path angle unwrap so CSS transition never spins 358° backward across North
+        // Shortest-path angle unwrap so map always rotates smoothly across North
         const targetMap = -phoneHeading;
         const delta = ((targetMap - unwrappedMapAngle + 540) % 360) - 180;
         unwrappedMapAngle += delta;
@@ -1948,7 +1972,9 @@
       state.headingDeg = phoneHeading;
       const rotWrap = document.getElementById('mapRotateWrapper');
       if (rotWrap) {
-        rotWrap.style.transform = state.rotateMap ? `rotate(${unwrappedMapAngle.toFixed(1)}deg)` : 'rotate(0deg)';
+        rotWrap.style.transform = state.rotateMap
+          ? `translateZ(0) rotate(${unwrappedMapAngle.toFixed(2)}deg)`
+          : 'translateZ(0) rotate(0deg)';
       }
       updatePerspectiveGuide();
       updateCompassDiagUI();
@@ -2005,29 +2031,45 @@
     }
 
     // Tilt-compensated compass heading from W3C Z-X'-Y'' Euler angles (alpha, beta, gamma).
-    // Works accurately whether phone is held flat (beta ~ 0°), angled (~45°), or upright (~80-90°).
+    // Uses roll-immune top-edge (+Y) up to 78°, crossfading smoothly to back-camera (-Z) by 86°.
     function computeTiltCompensatedHeading(event) {
       const toRad = Math.PI / 180;
-      const a = (event.alpha || 0) * toRad;
-      const b = (event.beta || 0) * toRad;
-      const g = (event.gamma || 0) * toRad;
+      const alphaDeg = event.alpha || 0;
+      const betaDeg = event.beta || 0;
+      const gammaDeg = event.gamma || 0;
+      lastOrientBeta = betaDeg;
+      lastOrientGamma = gammaDeg;
+
+      const a = alphaDeg * toRad;
+      const b = betaDeg * toRad;
+      const g = gammaDeg * toRad;
       const cA = Math.cos(a), sA = Math.sin(a);
       const cB = Math.cos(b), sB = Math.sin(b);
       const cG = Math.cos(g), sG = Math.sin(g);
 
+      // Top edge (+Y) projected onto ENU — completely immune to sideways roll (gamma)
+      const yE = -sA * cB;
+      const yN = cA * cB;
+      // Back camera (-Z) projected onto ENU — used when held nearly vertical
+      const zE = -cA * sG - sA * sB * cG;
+      const zN = -sA * sG + cA * sB * cG;
+
+      const absB = Math.abs(betaDeg);
       let east, north;
-      if (Math.abs(event.beta || 0) >= 80) {
-        // Nearly vertical camera-style pose: project back-camera axis (-Z) onto horizontal (East, North)
-        east = -cA * sG - sA * sB * cG;
-        north = -sA * sG + cA * sB * cG;
+      if (absB <= 78) {
+        east = yE;
+        north = yN;
+      } else if (absB >= 86) {
+        east = zE;
+        north = zN;
       } else {
-        // Flat to angled map reading (0-80°): project top edge (+Y) smoothly without gamma roll jumps
-        east = -sA * cB;
-        north = cA * cB;
+        const t = (absB - 78) / 8;
+        east = yE * (1 - t) + zE * t;
+        north = yN * (1 - t) + zN * t;
       }
 
       if (Math.abs(east) < 1e-6 && Math.abs(north) < 1e-6) {
-        return (360 - (event.alpha || 0) + getScreenAngle() + 360) % 360;
+        return (360 - alphaDeg + getScreenAngle() + 360) % 360;
       }
       const hdg = (Math.atan2(east, north) * 180) / Math.PI;
       return (hdg + getScreenAngle() + 360) % 360;
@@ -2049,7 +2091,9 @@
     }
 
     function handleOrientationFallback(event) {
-      if (typeof event.webkitCompassHeading === 'number') {
+      if (typeof event.webkitCompassHeading === 'number' && !Number.isNaN(event.webkitCompassHeading)) {
+        lastOrientBeta = event.beta ?? null;
+        lastOrientGamma = event.gamma ?? null;
         const rawHeading = (event.webkitCompassHeading + getScreenAngle() + 360) % 360;
         const firstFix = !state.hasCompass || state.compassSource !== 'IOS';
         state.hasCompass = true;
@@ -2062,8 +2106,7 @@
         handleAbsoluteOrientation(event);
         return;
       }
-      // Ignore relative alpha (starts at arbitrary startup angle -> 90°+ offset!) unless
-      // deviceorientationabsolute truly never fires after 1.5s grace window.
+      // Ignore relative alpha unless deviceorientationabsolute never fires after 1.5s grace window.
       if (hasAbsoluteEvent || !allowRelativeFallback) return;
       if (event.alpha === null || event.alpha === undefined) return;
       const rawHeading = computeTiltCompensatedHeading(event);
@@ -2073,18 +2116,34 @@
       updateUserHeading(rawHeading, firstFix);
     }
 
-    async function startCompassWatch() {
-      if (compassStarted) return;
+    async function startCompassWatch(fromUserGesture = false) {
+      if (compassStarted && !fromUserGesture) return;
       if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const res = await DeviceOrientationEvent.requestPermission();
-          if (res !== 'granted') return;
-          compassStarted = true;
-          window.addEventListener('deviceorientation', handleOrientationFallback, true);
-        } catch (err) {
+        if (!fromUserGesture) {
+          state.compassSource = 'PERM';
+          updateCompassDiagUI();
           return;
         }
-      } else {
+        try {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res !== 'granted') {
+            state.compassSource = 'DENIED';
+            updateCompassDiagUI();
+            showMapToast('COMPASS DENIED — ALLOW MOTION IN SETTINGS');
+            return;
+          }
+          if (!compassStarted) {
+            compassStarted = true;
+            window.addEventListener('deviceorientation', handleOrientationFallback, true);
+          }
+          showMapToast('COMPASS ENABLED');
+        } catch (err) {
+          state.compassSource = 'PERM';
+          updateCompassDiagUI();
+          if (fromUserGesture) showMapToast(`COMPASS ERR: ${err.message}`);
+          return;
+        }
+      } else if (!compassStarted) {
         compassStarted = true;
         const supportsAbs = 'ondeviceorientationabsolute' in window;
         if (supportsAbs) {
@@ -2097,16 +2156,50 @@
           allowRelativeFallback = true;
         }
         window.addEventListener('deviceorientation', handleOrientationFallback, true);
+        if (fromUserGesture) showMapToast('COMPASS LISTENER ACTIVE');
       }
     }
 
-    // Use click/touchend (required by iOS Safari) and retry until compassStarted is true
-    document.addEventListener('click', () => { if (!compassStarted) startCompassWatch(); });
-    document.addEventListener('touchend', () => { if (!compassStarted) startCompassWatch(); });
+    // Explicit button (most reliable for iOS Safari & blocked motion permissions)
+    document.getElementById('enableCompassBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      sfx.click();
+      startCompassWatch(true);
+    });
+    // Clickable GPS status pill to force a fresh high-accuracy fix
+    document.getElementById('gpsStatusPill').addEventListener('click', () => {
+      sfx.click();
+      if (!('geolocation' in navigator)) return;
+      showMapToast('REFRESHING GPS FIX...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const acc = Math.round(pos.coords.accuracy || 0);
+          state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
+          document.getElementById('gpsStatusPill').textContent = `GPS:±${acc}M`;
+          document.getElementById('gpsStatusPill').style.color = acc <= 12 ? '#66f29b' : '#ffd059';
+          map.setView([state.userPos.lat, state.userPos.lng], 19);
+          refreshTrackerState();
+          showMapToast(`GPS LOCKED (±${acc}M)`);
+        },
+        (err) => showMapToast(`GPS ERR: ${err.message}`),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+    });
+    // Use click/touchend fallback (required by iOS Safari) until compassStarted is true
+    document.addEventListener('click', () => { if (!compassStarted) startCompassWatch(true); });
+    document.addEventListener('touchend', () => { if (!compassStarted) startCompassWatch(true); });
+    if (window.screen && window.screen.orientation && typeof window.screen.orientation.addEventListener === 'function') {
+      window.screen.orientation.addEventListener('change', () => {
+        setTimeout(() => {
+          map.invalidateSize();
+          if (state.hasCompass) updateUserHeading(state.rawHeadingDeg, true);
+        }, 150);
+      });
+    }
 
     document.getElementById('btnCenter').addEventListener('click', () => {
       sfx.click();
-      startCompassWatch();
+      startCompassWatch(true);
       state.followMe = true;
       if (state.userPos) {
         map.setView([state.userPos.lat, state.userPos.lng], 19);
@@ -2148,10 +2241,25 @@
         localStorage.setItem('doom_compass_manual_v2', '1');
       }
       localStorage.setItem('doom_compass_offset_v2', String(state.compassOffsetDeg));
-      document.getElementById('compassOffsetLabel').textContent = `${state.compassOffsetDeg}°${state.manualCompassOverride ? '' : ' (AUTO)'}`;
+      document.getElementById('compassOffsetLabel').textContent = `${state.compassOffsetDeg}°${state.manualCompassOverride ? '' : ' (0° DEF)'}`;
       document.getElementById('compassOffsetSlider').value = state.compassOffsetDeg;
-      updateUserHeading(state.rawHeadingDeg, true);
+      if (state.hasCompass || state.compassSource === 'GPS') {
+        updateUserHeading(state.rawHeadingDeg, true);
+      } else {
+        updateCompassDiagUI();
+      }
     }
+
+    document.getElementById('alignFaceTargetBtn').addEventListener('click', () => {
+      sfx.click();
+      if (state.bearingDeg === null || !state.hasCompass) {
+        showMapToast('NEED GPS TARGET + LIVE COMPASS FIRST');
+        return;
+      }
+      const needed = Math.round(((state.bearingDeg - state.rawHeadingDeg + 540) % 360) - 180);
+      setCompassOffset(needed, true);
+      showMapToast(`ALIGNED! OFFSET SET TO ${needed}°`);
+    });
 
     document.getElementById('compassOffsetSlider').addEventListener('input', (e) => {
       setCompassOffset(e.target.value, true);
@@ -2218,6 +2326,7 @@
             );
             refreshTrackerState();
             map.setView([data.target_lat, data.target_lng], 18);
+            setTimeout(() => map.invalidateSize(), 150);
             sfx.ringShatter();
             showMapToast(`SAILBOAT #${state.config.sailboat_number} TARGET LOADED`);
             return true;
@@ -2384,7 +2493,7 @@
       resizeRadar();
       renderDoomWebRadar();
       startLiveGpsWatch();
-      startCompassWatch();
+      startCompassWatch(false);
 
       const params = new URLSearchParams(window.location.search);
       const qTeam = params.get('team');

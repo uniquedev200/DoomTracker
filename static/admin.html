@@ -116,6 +116,10 @@
           </div>
         </div>
         <div id="liveGpsWarn" class="hidden text-[6.5px] text-[#f26357]"></div>
+        <label class="flex items-center gap-2 pt-1 border-t border-[#288d52]/60 text-[6.5px] text-[#8ef7c0] cursor-pointer">
+          <input id="autoFillLiveChk" type="checkbox" class="accent-[#2cc96b]" />
+          <span>AUTO-FILL LIVE GPS INTO LAT/LNG INPUTS AS I WALK</span>
+        </label>
       </div>
 
       <div id="adminToast" class="hidden bg-[#040c08] border-2 border-[#ffd059] px-3 py-2 text-[8px] text-[#ffd059] text-center"></div>
@@ -132,6 +136,14 @@
     let gpsWatchdogTimer = null;
     let gpsFixCount = 0;
     let boatsCache = [];
+    let autoFillLive = false;
+
+    function gpsQualityLabel(acc) {
+      if (acc <= 6) return 'EXCELLENT';
+      if (acc <= 12) return 'GOOD';
+      if (acc <= 25) return 'FAIR';
+      return 'WEAK — STEP OUTDOORS';
+    }
 
     function haversineMeters(lat1, lon1, lat2, lon2) {
       const R = 6371000;
@@ -156,38 +168,65 @@
       const meta = document.getElementById('liveGpsMeta');
       if (!meta || !livePos) return;
       const ageSec = Math.max(0, Math.round((Date.now() - livePos.ts) / 1000));
-      meta.textContent = `FIX #${gpsFixCount} • ${ageSec}s AGO • MOVING? WALK TO SPOT`;
+      meta.textContent = `FIX #${gpsFixCount} • ${ageSec}s AGO • ${gpsQualityLabel(livePos.acc)}`;
       const dot = document.getElementById('liveGpsDot');
       if (dot) dot.style.backgroundColor = ageSec <= 6 ? '#66f29b' : '#ffd059';
 
-      // Update live distance badge on each boat card without overwriting user inputs
+      // Update live distance & live coords preview on each boat card
       boatsCache.forEach((b) => {
-        const el = document.getElementById(`dist_${b.sailboat_number}`);
-        if (!el) return;
-        if (typeof b.target_lat === 'number' && typeof b.target_lng === 'number') {
-          const d = haversineMeters(livePos.lat, livePos.lng, b.target_lat, b.target_lng);
-          el.textContent = `SAVED IS ${d}M FROM YOU`;
-          el.style.color = d <= 6 ? '#66f29b' : '#ffd059';
-        } else {
-          el.textContent = 'NOT REGISTERED YET';
-          el.style.color = '#94a3b8';
+        const n = b.sailboat_number;
+        const el = document.getElementById(`dist_${n}`);
+        if (el) {
+          if (typeof b.target_lat === 'number' && typeof b.target_lng === 'number') {
+            const d = haversineMeters(livePos.lat, livePos.lng, b.target_lat, b.target_lng);
+            el.textContent = `SAVED IS ${d}M FROM YOU`;
+            el.style.color = d <= 6 ? '#66f29b' : '#ffd059';
+          } else {
+            el.textContent = 'NOT REGISTERED YET';
+            el.style.color = '#94a3b8';
+          }
+        }
+        const liveEl = document.getElementById(`livePreview_${n}`);
+        if (liveEl) {
+          liveEl.textContent = `LIVE: ${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)} (±${livePos.acc}M)`;
+        }
+        if (autoFillLive) {
+          const latInput = document.getElementById(`lat_${n}`);
+          const lngInput = document.getElementById(`lng_${n}`);
+          if (latInput && document.activeElement !== latInput) latInput.value = livePos.lat.toFixed(7);
+          if (lngInput && document.activeElement !== lngInput) lngInput.value = livePos.lng.toFixed(7);
         }
       });
     }
 
     function applyLiveFix(pos) {
       const acc = Math.round(pos.coords.accuracy || 0);
+      // Reject coarse Wi-Fi/cell jumps (>60m) from overwriting a recent good GPS fix (<=20m)
+      if (livePos && livePos.acc <= 20 && Date.now() - livePos.ts < 20000 && acc > 60) {
+        showGpsWarning(`IGNORED COARSE JUMP (±${acc}M) — KEEPING ±${livePos.acc}M FIX`);
+        return;
+      }
       gpsFixCount++;
       livePos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc, ts: Date.now() };
       document.getElementById('liveGpsCoords').textContent =
         `${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)}`;
       const accEl = document.getElementById('liveGpsAcc');
       accEl.textContent = `±${acc}M`;
-      accEl.style.color = acc <= 12 ? '#66f29b' : '#ffd059';
+      accEl.style.color = acc <= 6 ? '#66f29b' : acc <= 12 ? '#8ef7c0' : '#ffd059';
       const warn = document.getElementById('liveGpsWarn');
       if (warn) warn.classList.add('hidden');
       updateLiveMetaUI();
     }
+
+    window.fillBoatWithLive = function (n) {
+      if (!livePos) {
+        showToast('NO LIVE GPS FIX YET — TAP REFRESH', true);
+        return;
+      }
+      document.getElementById(`lat_${n}`).value = livePos.lat.toFixed(7);
+      document.getElementById(`lng_${n}`).value = livePos.lng.toFixed(7);
+      showToast(`FILLED BOAT #${n} WITH LIVE GPS (±${livePos.acc}M) — TAP SAVE`);
+    };
 
     function showGpsWarning(msg) {
       const warn = document.getElementById('liveGpsWarn');
@@ -215,10 +254,10 @@
         opts
       );
 
-      // Update freshness counter every second; gently restart watch ONLY if stalled >12s
+      // Update freshness counter every second; gently restart watch ONLY if stalled >25s
       gpsWatchdogTimer = setInterval(() => {
         updateLiveMetaUI();
-        if (!livePos || Date.now() - livePos.ts > 12000) {
+        if (!livePos || Date.now() - livePos.ts > 25000) {
           if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
           gpsWatchId = navigator.geolocation.watchPosition(
             applyLiveFix,
@@ -276,10 +315,16 @@
                   <div class="text-[9.5px] text-[#66f29b] font-bold">SAILBOAT #${n}</div>
                   <div class="text-[7px] text-[#ffd059] mt-0.5">${teamTxt}</div>
                   <div id="dist_${n}" class="text-[6.5px] text-[#94a3b8] mt-0.5">CHECKING DISTANCE...</div>
+                  <div id="livePreview_${n}" class="text-[6.5px] text-[#38bdf8] mt-0.5">LIVE: WAITING FOR FIX...</div>
                 </div>
-                <a href="/?boat=${n}" target="_blank" class="btn-pixel btn-gold px-2 py-1 text-[7px] font-bold">
-                  TEST
-                </a>
+                <div class="flex flex-col gap-1 shrink-0">
+                  <a href="/?boat=${n}" target="_blank" class="btn-pixel btn-gold px-2 py-1 text-[7px] font-bold text-center">
+                    TEST
+                  </a>
+                  <button type="button" onclick="fillBoatWithLive(${n})" class="btn-pixel btn-emerald px-2 py-1 text-[6.5px] font-bold">
+                    USE LIVE
+                  </button>
+                </div>
               </div>
 
               <button
@@ -401,7 +446,7 @@
             ts: Date.now(),
           };
           if (!best || fix.acc < best.acc) best = fix;
-          if (best.acc <= 10) commitBest();
+          if (best.acc <= 6) commitBest();
         },
         () => {},
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -433,6 +478,12 @@
       } catch (err) {
         document.getElementById('loginError').textContent = 'CONNECTION ERROR';
       }
+    });
+
+    document.getElementById('autoFillLiveChk').addEventListener('change', (e) => {
+      autoFillLive = e.target.checked;
+      updateLiveMetaUI();
+      showToast(autoFillLive ? 'AUTO-FILL ENABLED — INPUTS FOLLOW LIVE GPS' : 'AUTO-FILL PAUSED');
     });
 
     (async () => {
