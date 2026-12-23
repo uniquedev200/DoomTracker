@@ -112,6 +112,8 @@
   <script>
     let adminToken = localStorage.getItem('doom_tracker_admin_token') || '';
     let livePos = null;
+    let gpsWatchId = null;
+    let gpsPollTimer = null;
 
     function showToast(msg, isError = false) {
       const el = document.getElementById('adminToast');
@@ -123,26 +125,36 @@
       el._t = setTimeout(() => el.classList.add('hidden'), 3500);
     }
 
+    function applyLiveFix(pos) {
+      const acc = Math.round(pos.coords.accuracy || 0);
+      livePos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc, ts: Date.now() };
+      document.getElementById('liveGpsCoords').textContent =
+        `${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)}`;
+      const accEl = document.getElementById('liveGpsAcc');
+      accEl.textContent = `±${acc}M`;
+      accEl.style.color = acc <= 12 ? '#66f29b' : '#ffd059';
+    }
+
     function startGps() {
       if (!('geolocation' in navigator)) {
         document.getElementById('liveGpsCoords').textContent = 'GEOLOCATION UNSUPPORTED';
         return;
       }
-      navigator.geolocation.watchPosition(
-        (pos) => {
-          const acc = Math.round(pos.coords.accuracy || 0);
-          livePos = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc };
-          document.getElementById('liveGpsCoords').textContent =
-            `${livePos.lat.toFixed(6)}, ${livePos.lng.toFixed(6)}`;
-          const accEl = document.getElementById('liveGpsAcc');
-          accEl.textContent = `±${acc}M`;
-          accEl.style.color = acc <= 12 ? '#66f29b' : '#ffd059';
-        },
+      if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+      if (gpsPollTimer !== null) clearInterval(gpsPollTimer);
+
+      const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 };
+      gpsWatchId = navigator.geolocation.watchPosition(
+        applyLiveFix,
         (err) => {
           document.getElementById('liveGpsCoords').textContent = `GPS ERR: ${err.message}`;
         },
-        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+        opts
       );
+      // Force periodic fresh high-accuracy fix so coordinates never stay stale at initial open location
+      gpsPollTimer = setInterval(() => {
+        navigator.geolocation.getCurrentPosition(applyLiveFix, () => {}, opts);
+      }, 2000);
     }
 
     async function loadSailboats() {
@@ -192,11 +204,11 @@
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <label class="block text-[6.5px] text-[#94a3b8] mb-1">LATITUDE</label>
-                  <input id="lat_${n}" type="number" step="any" value="${b.target_lat}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
+                  <input id="lat_${n}" type="number" step="any" value="${b.target_lat ?? ''}" placeholder="NOT REGISTERED" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
                 </div>
                 <div>
                   <label class="block text-[6.5px] text-[#94a3b8] mb-1">LONGITUDE</label>
-                  <input id="lng_${n}" type="number" step="any" value="${b.target_lng}" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
+                  <input id="lng_${n}" type="number" step="any" value="${b.target_lng ?? ''}" placeholder="NOT REGISTERED" class="w-full bg-[#040c08] border border-[#288d52] px-2 py-1 text-[8px] text-[#e8f5ee]" />
                 </div>
               </div>
 
@@ -258,16 +270,29 @@
     }
 
     window.setToCurrentGps = async function (n) {
-      if (livePos) {
-        await saveBoat(n, livePos.lat, livePos.lng);
-      } else if ('geolocation' in navigator) {
-        showToast('ACQUIRING HIGH-ACCURACY GPS...');
-        navigator.geolocation.getCurrentPosition(
-          (pos) => saveBoat(n, pos.coords.latitude, pos.coords.longitude),
-          (err) => showToast(`GPS ERROR: ${err.message}`, true),
-          { enableHighAccuracy: true, timeout: 10000 }
-        );
+      if (!('geolocation' in navigator)) {
+        showToast('GEOLOCATION NOT SUPPORTED', true);
+        return;
       }
+      showToast(`LOCKING FRESH GPS FOR BOAT #${n}...`);
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          applyLiveFix(pos);
+          document.getElementById(`lat_${n}`).value = pos.coords.latitude;
+          document.getElementById(`lng_${n}`).value = pos.coords.longitude;
+          await saveBoat(n, pos.coords.latitude, pos.coords.longitude);
+        },
+        async (err) => {
+          if (livePos && Date.now() - (livePos.ts || 0) < 15000) {
+            document.getElementById(`lat_${n}`).value = livePos.lat;
+            document.getElementById(`lng_${n}`).value = livePos.lng;
+            await saveBoat(n, livePos.lat, livePos.lng);
+          } else {
+            showToast(`GPS ERROR: ${err.message}`, true);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+      );
     };
 
     window.saveBoat = saveBoat;

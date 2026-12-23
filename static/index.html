@@ -123,12 +123,17 @@
       box-shadow: inset 2px 2px 0px #687d73, inset -2px -2px 0px #27302c;
     }
 
-    /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter */
+    /* Leaflet Tactical Dark Emerald/Gunmetal HUD Filter (oversized so rotation never shows gaps) */
     #tacticalMap {
-      width: 100%;
-      height: 100%;
+      position: absolute;
+      width: 160%;
+      height: 160%;
+      left: -30%;
+      top: -30%;
       background: #071712;
       z-index: 1;
+      transform-origin: 50% 50%;
+      transition: transform 110ms linear;
     }
     .tactical-tiles .leaflet-tile-pane {
       filter: invert(92%) hue-rotate(105deg) saturate(185%) brightness(78%) contrast(125%);
@@ -255,9 +260,6 @@
         <span id="gpsStatusPill" class="px-1.5 py-0.5 bg-[#0f4726] border-2 border-[#080b09] text-[7px] text-[#ffd059]">
           GPS:WAIT
         </span>
-        <button id="quickCalibrateBtn" type="button" title="Set target 5m zone to my current GPS" class="px-1.5 py-0.5 bg-[#e6a82e] border-2 border-[#080b09] text-[7px] text-[#1c1203] font-bold cursor-pointer">
-          SET TGT
-        </button>
         <button id="scanQrBtn" type="button" title="Select Sailboat Number (1-5)" class="px-1.5 py-0.5 bg-[#2cc96b] border-2 border-[#080b09] text-[7px] text-[#06170d] font-bold cursor-pointer">
           BOAT #
         </button>
@@ -297,17 +299,10 @@
     </button>
 
     <!-- =================================================================== -->
-    <!-- TOP-RIGHT BOLTED STEEL CARTRIDGE (3 Ring LEDs, Scarab, RSSI LCD, 3) -->
+    <!-- TOP-RIGHT BOLTED STEEL CARTRIDGE (Scarab & Distance LCD)            -->
     <!-- =================================================================== -->
     <div class="absolute top-6 right-1 z-30 w-[148px] sm:w-[168px] select-none">
-      <!-- 3 Lock-Ring Status LEDs + Perched Pixel Doombot Scarab -->
-      <div class="flex items-end justify-between px-2.5 -mb-0.5">
-        <div class="flex items-center gap-1.5" title="Lock Ring LEDs: Ring 1 (30m), Ring 2 (15m), Ring 3 (5m)">
-          <span id="ledRing1" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 1: Locked"></span>
-          <span id="ledRing2" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 2: Locked"></span>
-          <span id="ledRing3" class="w-3 h-2 bg-[#d94136] border-2 border-[#080b09] inline-block" title="Ring 3: Locked"></span>
-        </div>
-
+      <div class="flex items-end justify-end px-2.5 -mb-0.5">
         <!-- Perched Pixel Doombot Scarab -->
         <svg viewBox="0 0 12 8" class="w-7 h-5 animate-pixel-bob" shape-rendering="crispEdges">
           <rect x="3" y="1" width="6" height="2" fill="#d94136"/>
@@ -324,55 +319,13 @@
         <div class="w-2 h-2.5 bg-[#cbd5d0] border-2 border-[#080b09] absolute -left-2.5 top-3"></div>
         <div class="h-1.5 w-full mb-1 border-b-2 border-[#080b09]" style="background: repeating-linear-gradient(45deg, #28332e 0px, #28332e 4px, #6e857a 4px, #6e857a 8px);"></div>
 
-        <!-- Dynamic Distance + RSSI LCD -->
+        <!-- Dynamic Distance LCD -->
         <div class="bg-[#163d28] border-2 border-[#080b09] px-1.5 py-1 text-center shadow-[inset_2px_2px_0_#0b2115]">
           <div id="cartridgeLcdText" class="font-vt text-base sm:text-lg leading-none tracking-wider text-[#7ef7ad]">
-            LOCKED-3
+            SELECT BOAT
           </div>
         </div>
       </div>
-
-      <!-- Riveted Lower Steel Plate with Pixel Heart/Reactor Remaining Rings Counter -->
-      <button
-        id="reactorCounterBtn"
-        type="button"
-        title="Remaining Perimeter Lock Rings (Click to Open Unlock Terminal)"
-        class="w-[88%] mx-auto -mt-0.5 bg-[#46574f] hover:bg-[#53665d] border-[3px] border-[#080b09] rounded-b-md py-1.5 px-2 flex items-center justify-between shadow-[3px_3px_0_#080b09] cursor-pointer block"
-      >
-        <div class="flex flex-col gap-2">
-          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
-          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
-        </div>
-
-        <div class="relative flex items-center justify-center">
-          <svg viewBox="0 0 16 14" class="w-9 h-8" shape-rendering="crispEdges">
-            <rect x="2" y="1" width="4" height="1" fill="#080b09"/>
-            <rect x="10" y="1" width="4" height="1" fill="#080b09"/>
-            <rect x="1" y="2" width="6" height="1" fill="#080b09"/>
-            <rect x="9" y="2" width="6" height="1" fill="#080b09"/>
-            <rect x="0" y="3" width="16" height="4" fill="#080b09"/>
-            <rect x="1" y="7" width="14" height="2" fill="#080b09"/>
-            <rect x="3" y="9" width="10" height="2" fill="#080b09"/>
-            <rect x="5" y="11" width="6" height="2" fill="#080b09"/>
-            <rect x="7" y="13" width="2" height="1" fill="#080b09"/>
-            <rect x="2" y="2" width="4" height="1" fill="#f26357"/>
-            <rect x="10" y="2" width="4" height="1" fill="#f26357"/>
-            <rect x="1" y="3" width="14" height="4" fill="#d94136"/>
-            <rect x="2" y="7" width="12" height="2" fill="#d94136"/>
-            <rect x="4" y="9" width="8" height="2" fill="#d94136"/>
-            <rect x="6" y="11" width="4" height="1" fill="#d94136"/>
-          </svg>
-          <span id="remainingRingsCount" class="absolute text-[10px] font-bold text-[#66f29b] drop-shadow-[1px_1px_0_#080b09] mt-0.5">3</span>
-          <span id="reactorStatusBadge" class="absolute -top-1 -right-2 w-3.5 h-3.5 bg-[#d94136] border-2 border-[#080b09] text-[#fff] text-[8px] flex items-center justify-center font-bold leading-none">
-            !
-          </span>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
-          <span class="w-1.5 h-1.5 bg-[#080b09] block"></span>
-        </div>
-      </button>
     </div>
 
     <!-- =================================================================== -->
@@ -619,47 +572,19 @@
     </button>
 
     <!-- =================================================================== -->
-    <!-- CLEAN 4-COLUMN RETRO BUTTON DECK (SINGLE-TEAM FIELD CONTROLS)       -->
+    <!-- CLEAN 3-COLUMN RETRO BUTTON DECK (NO LEVEL LOCKS)                   -->
     <!-- =================================================================== -->
     <div class="mt-3 pl-[84px] sm:pl-[94px] pr-0.5">
-      <div class="grid grid-cols-[44px_1.15fr_1fr_0.95fr] sm:grid-cols-[50px_1.15fr_1fr_0.95fr] gap-1.5 sm:gap-2">
+      <div class="grid grid-cols-3 gap-1.5 sm:gap-2">
 
-        <!-- COLUMN 1: Lock Ring Quick-Unlock Triggers ('L.1', 'L.2', 'L.3') -->
+        <!-- COLUMN 1: Boat & Guidance Controls -->
         <div class="flex flex-col gap-1.5">
           <button
-            id="btnL1"
-            type="button"
-            title="Level 1: 30m Zone Unlock"
-            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
-          >
-            L.1
-          </button>
-          <button
-            id="btnL2"
-            type="button"
-            title="Level 2: 15m Zone & BLE Target Arm"
-            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
-          >
-            L.2
-          </button>
-          <button
-            id="btnL3"
-            type="button"
-            title="Level 3: 5m Zone & Live BLE Unlock"
-            class="btn-pixel btn-crimson h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold"
-          >
-            L.3
-          </button>
-        </div>
-
-        <!-- COLUMN 2: Core Field Terminals ('UNLOCK', 'TARGET', 'FOUND') -->
-        <div class="flex flex-col gap-1.5">
-          <button
-            id="btnUnlock"
+            id="btnBoatSelect"
             type="button"
             class="btn-pixel btn-emerald h-7 sm:h-8 rounded-full text-[8px] sm:text-[9px] flex items-center justify-center font-bold tracking-tight"
           >
-            UNLOCK
+            BOAT #
           </button>
           <button
             id="btnTarget"
@@ -672,14 +597,13 @@
             id="btnFound"
             type="button"
             disabled
-            title="Enabled when BLE signal reaches HOT / SCORCHING (or Test Override)"
             class="btn-pixel btn-emerald h-7 sm:h-8 rounded-full text-[8px] sm:text-[9px] flex items-center justify-center font-bold tracking-tight"
           >
             FOUND
           </button>
         </div>
 
-        <!-- COLUMN 3: Map & Sensor Controls ('SAT MAP', 'BLE SCAN', 'CENTER') -->
+        <!-- COLUMN 2: Map & Rotation Controls -->
         <div class="flex flex-col gap-1.5">
           <button
             id="btnSatMap"
@@ -705,15 +629,23 @@
           </button>
         </div>
 
-        <!-- COLUMN 4: Debug Drawer & Organizer Controls ('SIM/DBG', 'GLITCH', 'GM CFG') -->
+        <!-- COLUMN 3: Compass Mode & Debug -->
         <div class="flex flex-col gap-1.5">
+          <button
+            id="btnHeadUp"
+            type="button"
+            title="Toggle Heads-Up (Map Rotates With Phone) vs North-Up"
+            class="btn-pixel btn-emerald h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
+          >
+            HEAD-UP
+          </button>
           <button
             id="btnSimDbg"
             type="button"
-            title="Toggle RSSI Simulator & Test Override Drawer"
+            title="Compass Calibration Drawer"
             class="btn-pixel btn-steel h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
           >
-            SIM/DBG
+            COMPASS
           </button>
           <button
             id="btnGlitch"
@@ -721,13 +653,6 @@
             class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
           >
             GLITCH
-          </button>
-          <button
-            id="btnGmCfg"
-            type="button"
-            class="btn-pixel btn-gold h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight"
-          >
-            GM CFG
           </button>
         </div>
 
@@ -980,6 +905,7 @@
       manualCompassOverride: localStorage.getItem('doom_compass_manual') === '1',
       hasCompass: false,
       followMe: true,
+      rotateMap: true,
       gpsWatchId: null,
       hasCenteredOnce: false,
       mapStyleMode: 0, // 0: Tactical Dark Emerald, 1: Clean OSM, 2: Grid Only
@@ -1063,10 +989,11 @@
     }
 
     function createUserGpsIcon() {
+      const iconRot = state.rotateMap ? 0 : Math.round(state.headingDeg);
       return L.divIcon({
         className: 'user-gps-marker',
         html: `
-          <div id="userHeadingArrow" class="user-gps-arrow-wrap" style="transform: rotate(${Math.round(state.headingDeg)}deg);">
+          <div id="userHeadingArrow" class="user-gps-arrow-wrap" style="transform: rotate(${iconRot}deg);">
             <svg viewBox="0 0 44 44" class="w-11 h-11 absolute inset-0" style="overflow:visible;">
               <!-- Translucent Field-of-View Cone -->
               <path d="M22 22 L10 3 A18 18 0 0 1 34 3 Z" fill="rgba(56, 189, 248, 0.28)" />
@@ -1291,21 +1218,7 @@
       const activeRssi = state.simRssiActive ? state.simRssiValue : state.smoothedRssi;
       state.hotCold = classifyHotCold(state.ring3Unlocked ? activeRssi : null);
 
-      // Update Ring LEDs & Remaining Counter
-      const rem = (state.ring1Unlocked ? 0 : 1) + (state.ring2Unlocked ? 0 : 1) + (state.ring3Unlocked ? 0 : 1);
-      document.getElementById('remainingRingsCount').textContent = rem;
-      document.getElementById('reactorStatusBadge').textContent = rem === 0 ? '✓' : '!';
-      document.getElementById('reactorStatusBadge').style.backgroundColor = rem === 0 ? '#2cc96b' : '#d94136';
-
-      document.getElementById('ledRing1').style.backgroundColor = state.ring1Unlocked ? '#2cc96b' : '#d94136';
-      document.getElementById('ledRing2').style.backgroundColor = state.ring2Unlocked ? '#2cc96b' : '#d94136';
-      document.getElementById('ledRing3').style.backgroundColor = state.ring3Unlocked ? '#2cc96b' : '#d94136';
-
-      document.getElementById('btnL1').className = `btn-pixel ${state.ring1Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
-      document.getElementById('btnL2').className = `btn-pixel ${state.ring2Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
-      document.getElementById('btnL3').className = `btn-pixel ${state.ring3Unlocked ? 'btn-emerald' : 'btn-crimson'} h-7 sm:h-8 rounded-md text-[8px] sm:text-[9px] flex items-center justify-center font-bold`;
-
-      // Update Cartridge LCD & Peeking Doom Banner
+      // Update Cartridge LCD & Peeking Doom Banner (no lock rings)
       const lcd = document.getElementById('cartridgeLcdText');
       const b1 = document.getElementById('bannerLine1');
       const b2 = document.getElementById('bannerLine2');
@@ -1769,133 +1682,26 @@
       sfx.click();
     });
 
-    function openUnlockTerminal() {
-      const radii = state.config.zone_radii_meters || [30, 15, 5];
-      const codes = state.config.level_codes;
-
-      openTerminal(
-        'DOOM-TRACER // 3-RING DECRYPTION',
-        `
-        <div class="space-y-2.5">
-          <!-- LEVEL 1 -->
-          <div class="p-2 bg-[#0b2115] border-2 ${state.ring1Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
-            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
-              <span>LVL 1: ${radii[0]}M ZONE UNLOCK</span>
-              <span>${state.ring1Unlocked ? '[SHATTERED]' : '[LOCKED]'}</span>
-            </div>
-            <form id="formLvl1" class="flex gap-1.5">
-              <input id="inpLvl1" type="text" value="${state.ring1Unlocked ? codes.level1 : ''}" placeholder="CODE (e.g. ${codes.level1})" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8.5px] text-[#66f29b] uppercase" />
-              <button type="submit" class="btn-pixel btn-gold px-2 py-1 text-[8px] font-bold">BREAK</button>
-            </form>
-          </div>
-
-          <!-- LEVEL 2 -->
-          <div class="p-2 bg-[#0b2115] border-2 ${state.ring2Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
-            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
-              <span>LVL 2: ${radii[1]}M ZONE + ARM BLE</span>
-              <span>${state.ring2Unlocked ? '[ARMED]' : '[LOCKED]'}</span>
-            </div>
-            <form id="formLvl2" class="flex gap-1.5">
-              <input id="inpLvl2" type="text" value="${state.ring2Unlocked ? codes.level2 : ''}" placeholder="CODE (e.g. ${codes.level2})" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8.5px] text-[#66f29b] uppercase" />
-              <button type="submit" class="btn-pixel btn-gold px-2 py-1 text-[8px] font-bold">ARM</button>
-            </form>
-          </div>
-
-          <!-- LEVEL 3 -->
-          <div class="p-2 bg-[#0b2115] border-2 ${state.ring3Unlocked ? 'border-[#2cc96b]' : 'border-[#d94136]'}">
-            <div class="flex justify-between text-[#ffd059] text-[8px] mb-1">
-              <span>LVL 3: ${radii[2]}M ZONE + HOT/COLD BLE</span>
-              <span>${state.ring3Unlocked ? '[BLE LIVE]' : '[LOCKED]'}</span>
-            </div>
-            <form id="formLvl3" class="flex gap-1.5">
-              <input id="inpLvl3" type="text" value="${state.ring3Unlocked ? codes.level3 : ''}" placeholder="CODE (e.g. ${codes.level3})" class="flex-1 bg-[#040c08] border-2 border-[#080b09] px-2 py-1 text-[8.5px] text-[#66f29b] uppercase" />
-              <button type="submit" class="btn-pixel btn-emerald px-2 py-1 text-[8px] font-bold">UNLOCK</button>
-            </form>
-          </div>
-
-          <div id="unlockFeedbackMsg" class="text-center text-[#ffd059] text-[8px]"></div>
-        </div>
-        `
-      );
-
-      const fb = document.getElementById('unlockFeedbackMsg');
-
-      document.getElementById('formLvl1').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const val = document.getElementById('inpLvl1').value.trim().toUpperCase();
-        if (val === codes.level1.toUpperCase()) {
-          state.ring1Unlocked = true;
-          sfx.ringShatter();
-          refreshTrackerState();
-          openUnlockTerminal();
-        } else {
-          fb.textContent = 'INVALID LEVEL 1 CODE!';
-          sfx.reject();
-        }
-      });
-
-      document.getElementById('formLvl2').addEventListener('submit', (e) => {
-        e.preventDefault();
-        if (!state.ring1Unlocked) {
-          fb.textContent = 'SHATTER RING 1 FIRST!';
-          sfx.reject();
-          return;
-        }
-        const val2 = document.getElementById('inpLvl2').value.trim().toUpperCase();
-        if (val2 === (codes.level2 || '2').toUpperCase()) {
-          state.ring2Unlocked = true;
-          sfx.ringShatter();
-          refreshTrackerState();
-          openUnlockTerminal();
-        } else {
-          fb.textContent = 'INVALID LEVEL 2 CODE!';
-          sfx.reject();
-        }
-      });
-
-      document.getElementById('formLvl3').addEventListener('submit', (e) => {
-        e.preventDefault();
-        if (!state.ring2Unlocked) {
-          fb.textContent = 'SHATTER RING 2 FIRST!';
-          sfx.reject();
-          return;
-        }
-        const k = document.getElementById('inpLvl3').value.trim().toUpperCase();
-        if (k === codes.level3.toUpperCase()) {
-          state.ring3Unlocked = true;
-          sfx.ringShatter();
-          refreshTrackerState();
-          modal.classList.add('hidden');
-          showMapToast(`RING 3 SHATTERED! ${radii[2]}M ZONE & BLE LIVE!`);
-        } else {
-          fb.textContent = 'INVALID LEVEL 3 KEY!';
-          sfx.reject();
-        }
-      });
-    }
-
     function openTargetTerminal() {
-      const activeRssi = state.simRssiActive ? state.simRssiValue : state.smoothedRssi;
+      const hasTgt = typeof state.config.target_lat === 'number' && typeof state.config.target_lng === 'number';
       openTerminal(
-        'TARGET RELIC PROFILE // BLE',
+        'SAILBOAT TARGET TELEMETRY',
         `
         <div class="space-y-2.5">
           <div class="p-2.5 bg-[#0b2115] border-2 border-[#2cc96b] space-y-1.5">
-            <div class="text-[#ffd059] text-[8px]">TEAM ID:</div>
-            <div class="text-[#66f29b]">${state.config.team_id}</div>
-            <div class="text-[#ffd059] text-[8px] pt-1">ASSIGNED BLE DEVICE:</div>
-            <div class="text-[#66f29b]">${state.ring2Unlocked ? state.config.ble_device_name : 'ARM RING 2 TO REVEAL'}</div>
-            <div class="text-[#ffd059] text-[8px] pt-1">128-BIT SERVICE UUID:</div>
-            <div class="text-[#66f29b] break-all text-[7.5px]">${state.ring2Unlocked ? state.config.ble_service_uuid : '00000000-0000-0000-0000-000000000000'}</div>
+            <div class="text-[#ffd059] text-[8px]">SAILBOAT NUMBER:</div>
+            <div class="text-[#66f29b]">${state.config.sailboat_number ? `#${state.config.sailboat_number}` : 'NOT SELECTED'}</div>
+            <div class="text-[#ffd059] text-[8px] pt-1">TARGET STATUS:</div>
+            <div class="text-[#66f29b]">${hasTgt ? `${state.config.target_lat.toFixed(6)}, ${state.config.target_lng.toFixed(6)}` : 'LOCATION NOT REGISTERED'}</div>
             <div class="text-[#ffd059] text-[8px] pt-1">LIVE TELEMETRY:</div>
             <div class="text-[#e8f5ee]">
-              DIST: ${state.distanceMeters ?? '---'}m | BRG: ${state.bearingDeg ?? '---'}° | RSSI: ${activeRssi ?? '---'} dBm
+              DIST: ${state.distanceMeters ?? '---'}m | BRG: ${state.bearingDeg ?? '---'}°
             </div>
           </div>
 
           <div class="grid grid-cols-2 gap-1.5">
             <button id="reqGpsBtn" type="button" class="btn-pixel btn-gold py-1.5 text-[7.5px] font-bold">REFRESH GPS</button>
-            <button id="reqWebBleBtn" type="button" class="btn-pixel btn-emerald py-1.5 text-[7.5px] font-bold">SCAN BLE SIGNAL</button>
+            <button id="reqBoatBtn" type="button" class="btn-pixel btn-emerald py-1.5 text-[7.5px] font-bold">CHANGE BOAT</button>
           </div>
         </div>
         `
@@ -1905,9 +1711,9 @@
         startLiveGpsWatch();
         modal.classList.add('hidden');
       });
-      document.getElementById('reqWebBleBtn').addEventListener('click', () => {
+      document.getElementById('reqBoatBtn').addEventListener('click', () => {
         modal.classList.add('hidden');
-        startBleRelicScan();
+        openBoatPromptModal();
       });
     }
 
@@ -2041,14 +1847,18 @@
       );
     });
 
-    document.getElementById('reactorCounterBtn').addEventListener('click', openUnlockTerminal);
-    document.getElementById('btnL1').addEventListener('click', openUnlockTerminal);
-    document.getElementById('btnL2').addEventListener('click', openUnlockTerminal);
-    document.getElementById('btnL3').addEventListener('click', openUnlockTerminal);
-    document.getElementById('btnUnlock').addEventListener('click', openUnlockTerminal);
+    document.getElementById('btnBoatSelect').addEventListener('click', openBoatPromptModal);
     document.getElementById('btnTarget').addEventListener('click', openTargetTerminal);
     document.getElementById('btnFound').addEventListener('click', submitRelicFound);
     document.getElementById('markRelicFoundBtn').addEventListener('click', submitRelicFound);
+    document.getElementById('btnHeadUp').addEventListener('click', (e) => {
+      state.rotateMap = !state.rotateMap;
+      e.currentTarget.textContent = state.rotateMap ? 'HEAD-UP' : 'NORTH-UP';
+      e.currentTarget.className = `btn-pixel ${state.rotateMap ? 'btn-emerald' : 'btn-gold'} h-7 sm:h-8 rounded-md text-[7px] sm:text-[8px] flex items-center justify-center font-bold tracking-tight`;
+      sfx.click();
+      updateUserHeading(state.rawHeadingDeg, true);
+      showMapToast(state.rotateMap ? 'HEADS-UP: MAP ROTATES WITH PHONE' : 'NORTH-UP: FIXED MAP');
+    });
     document.getElementById('resetBleSweepBtn').addEventListener('click', () => {
       state.bleSectors = new Array(12).fill(null);
       state.peakBleSector = null;
@@ -2056,49 +1866,10 @@
       state.rssiTrendDelta = 0;
       sfx.click();
       refreshTrackerState();
-      showMapToast('360° BLE SWEEP CLEARED — SPIN SLOWLY');
     });
     document.getElementById('scanRelicSignalBtn').addEventListener('click', startBleRelicScan);
     document.getElementById('btnBleScan').addEventListener('click', startBleRelicScan);
     document.getElementById('btnGlitch').addEventListener('click', triggerZemoDoomStallGlitch);
-    document.getElementById('btnGmCfg').addEventListener('click', openGmConfigModal);
-
-    async function calibrateTargetToMyGps() {
-      const doSave = async (lat, lng) => {
-        state.config.target_lat = lat;
-        state.config.target_lng = lng;
-        if (state.config.sailboat_number) {
-          localStorage.setItem(
-            `doom_boat_coords_${state.config.sailboat_number}`,
-            JSON.stringify({ lat, lng })
-          );
-        }
-        try {
-          await fetch('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target_lat: lat, target_lng: lng }),
-          });
-        } catch (err) {}
-        refreshTrackerState();
-        map.setView([lat, lng], 19);
-        sfx.ringShatter();
-        showMapToast(`TARGET SET HERE: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
-      };
-
-      if (state.userPos) {
-        await doSave(state.userPos.lat, state.userPos.lng);
-      } else if ('geolocation' in navigator) {
-        showMapToast('ACQUIRING GPS...');
-        navigator.geolocation.getCurrentPosition(
-          (pos) => doSave(pos.coords.latitude, pos.coords.longitude),
-          (err) => showMapToast(`GPS ERR: ${err.message}`),
-          { enableHighAccuracy: true, timeout: 10000 }
-        );
-      }
-    }
-
-    document.getElementById('quickCalibrateBtn').addEventListener('click', calibrateTargetToMyGps);
 
     document.querySelectorAll('.ost-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -2148,9 +1919,13 @@
       }
 
       state.headingDeg = phoneHeading;
+      const mapEl = document.getElementById('tacticalMap');
+      if (mapEl) {
+        mapEl.style.transform = state.rotateMap ? `rotate(${-phoneHeading.toFixed(1)}deg)` : 'rotate(0deg)';
+      }
       const arrowEl = document.getElementById('userHeadingArrow');
       if (arrowEl) {
-        arrowEl.style.transform = `rotate(${phoneHeading.toFixed(1)}deg)`;
+        arrowEl.style.transform = state.rotateMap ? 'rotate(0deg)' : `rotate(${phoneHeading.toFixed(1)}deg)`;
       }
       updatePerspectiveGuide();
     }
@@ -2198,27 +1973,35 @@
       distText.textContent = `REDUCE DIST: ${state.distanceMeters}M`;
     }
 
+    function getScreenAngle() {
+      if (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number') {
+        return window.screen.orientation.angle;
+      }
+      return typeof window.orientation === 'number' ? window.orientation : 0;
+    }
+
     function handleAbsoluteOrientation(event) {
       if (event.alpha === null || event.alpha === undefined) return;
+      if (event.type === 'deviceorientation' && event.absolute !== true) return;
       hasAbsoluteEvent = true;
-      const rawHeading = (360 - event.alpha) % 360;
+      const rawHeading = (360 - event.alpha + getScreenAngle() + 360) % 360;
       const firstFix = !state.hasCompass;
       state.hasCompass = true;
       updateUserHeading(rawHeading, firstFix);
     }
 
     function handleOrientationFallback(event) {
-      // Only use fallback if deviceorientationabsolute hasn't fired on this phone
-      if (hasAbsoluteEvent && typeof event.webkitCompassHeading !== 'number') return;
-
-      let rawHeading = null;
       if (typeof event.webkitCompassHeading === 'number') {
-        rawHeading = event.webkitCompassHeading; // iOS Safari
-      } else if (event.alpha !== null && event.alpha !== undefined) {
-        rawHeading = (360 - event.alpha) % 360; // Fallback for Android devices without absolute event
+        const rawHeading = (event.webkitCompassHeading + getScreenAngle() + 360) % 360;
+        const firstFix = !state.hasCompass;
+        state.hasCompass = true;
+        updateUserHeading(rawHeading, firstFix);
+        return;
       }
-      if (rawHeading === null || Number.isNaN(rawHeading)) return;
-
+      // Do NOT overwrite magnetic North with non-absolute relative gyro events
+      if (hasAbsoluteEvent || event.absolute !== true) return;
+      if (event.alpha === null || event.alpha === undefined) return;
+      const rawHeading = (360 - event.alpha + getScreenAngle() + 360) % 360;
       const firstFix = !state.hasCompass;
       state.hasCompass = true;
       updateUserHeading(rawHeading, firstFix);
